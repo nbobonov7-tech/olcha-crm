@@ -33,7 +33,7 @@ flowchart LR
 | AWS xizmati | Vazifasi | Xavfsizlik va sozlamalar |
 |---|---|---|
 | **EC2** (t3.micro, eu-north-1) | nginx + Node.js ilova | Security Group: 80/443 hammaga, 22 faqat administrator IP sidan. IMDSv2 majburiy. Ilova faqat `127.0.0.1` da tinglaydi |
-| **RDS PostgreSQL** (db.t4g.micro) | Barcha ma'lumotlar | Internetdan yopiq (faqat EC2 security group'idan), shifrlangan, SSL ulanish, kunlik avtomatik zaxira (7 kun), o'chirishdan himoya |
+| **RDS PostgreSQL** (db.t4g.micro) | Barcha ma'lumotlar | Internetdan yopiq (faqat EC2 security group'idan), shifrlangan, SSL ulanish, kunlik avtomatik zaxira (Free Tier chegarasi: 1 kun) + muhim o'zgarishlardan oldin qo'lda snapshot, o'chirishdan himoya |
 | **S3** (`olcha-crm-files-2026`) | Mijoz hujjatlari | Ommaviy kirish to'liq bloklangan, AES-256 shifrlash. Kalit ishlatilmaydi: EC2 **IAM role** faqat shu bucket'ga Get/Put/Delete/List huquqiga ega |
 | **IAM** | `olcha-crm-ec2-role` | Eng kam huquq tamoyili (least privilege) |
 | **CloudWatch + SNS** | Monitoring | CPU > 70% ogohlantirishi; EC2 tizim tekshiruvi xato bersa, avtomatik tiklash + email |
