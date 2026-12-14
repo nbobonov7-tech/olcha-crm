@@ -1,6 +1,7 @@
 /* ============================================================
-   Olcha CRM — kampaniya mijozlari uchun CRM (3-versiya)
-   Ma'lumotlar brauzerning localStorage xotirasida saqlanadi.
+   Olcha CRM — mijozlar, buyurtmalar va to'lovlar uchun CRM (6-versiya)
+   Ma'lumotlar serverda (Amazon RDS) saqlanadi. Brauzer faqat ko'rsatadi
+   va o'zgarishlarni yuboradi; ruxsatlar server tomonda ham tekshiriladi.
    ============================================================ */
 (function () {
   'use strict';
@@ -38,24 +39,56 @@
     return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
   const fmtMoney = (n) => String(Math.round(+n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  function load(key, def) {
-    try {
-      const v = JSON.parse(localStorage.getItem(key));
-      return v == null ? def : v;
-    } catch (e) { return def; }
+  // ---------- Xabar (toast) ----------
+  let toastTimer = 0;
+  function toast(msg, kind = '') {
+    const t = $('#toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.className = 'show ' + kind;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = ''; }, 3500);
   }
-  // Ma'lumotni serverga (PostgreSQL / RDS) ham yuborish. crm_session faqat brauzerda qoladi.
-  function syncToServer(key, val) {
-    if (key === 'crm_session') return;
-    fetch('/api/store/' + key, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(val)
-    }).catch(() => {});
+  // ---------- Server bilan ishlash ----------
+  async function api(method, url, body) {
+    const r = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined
+    });
+    let data = {};
+    try { data = await r.json(); } catch (e) { /* bo'sh javob */ }
+    if (r.status === 401 && url !== '/api/login') {
+      alert('Sessiya tugadi. Qaytadan kiring.');
+      location.reload();
+      throw new Error('auth');
+    }
+    if (!r.ok) throw new Error(data.error || 'Server xatosi');
+    return data;
   }
+  // Serverga faqat o'zgarishlar yuboriladi: yozuvlar (items) + o'chirilganlar (deleted).
+  // So'rovlar navbat bilan ketadi, shuning uchun tartib buzilmaydi.
+  const synced = {};
+  const idsOf = (arr) => new Set((arr || []).map((x) => x.id));
+  function delta(name, arr) {
+    const now = idsOf(arr);
+    const deleted = [...(synced[name] || [])].filter((id) => !now.has(id));
+    synced[name] = now;
+    return { items: arr, deleted };
+  }
+  let queue = Promise.resolve();
   function save(key, val) {
-    try { localStorage.setItem(key, JSON.stringify(val)); syncToServer(key, val); }
-    catch (e) { alert("Ma'lumotni saqlab bo'lmadi (brauzer xotirasi to'lgan bo'lishi mumkin)."); }
+    let body;
+    if (key === 'crm_extra') {
+      body = { products: delta('products', val.products), orders: delta('orders', val.orders), payments: delta('payments', val.payments) };
+    } else if (key === 'crm_customers' || key === 'crm_tasks') {
+      body = delta(key, val);
+    } else return;
+    queue = queue
+      .then(() => api('PUT', '/api/store/' + key, body))
+      .then((r) => { if (r.rejected) toast("Ba'zi o'zgarishlar saqlanmadi: bunga ruxsatingiz yo'q", 'error'); })
+      .catch((e) => { if (e.message !== 'auth') toast("Serverga saqlab bo'lmadi. Internetni tekshirib, sahifani yangilang.", 'error'); });
   }
   // Telefon raqamini bir xil ko'rinishga keltirish: +998 90 123 45 67
   function normalizePhone(raw) {
@@ -75,29 +108,18 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   // ---------- Ma'lumotlar ----------
+  const BOOT = window.__CRM || {};
   const state = {
-    users: load('crm_users', null),
-    customers: load('crm_customers', []),
-    tasks: load('crm_tasks', []),
-    sessionId: load('crm_session', null),
+    users: BOOT.crm_users || [],
+    customers: BOOT.crm_customers || [],
+    tasks: BOOT.crm_tasks || [],
+    sessionId: BOOT.me ? BOOT.me.id : null,
     view: 'home',
     f: { q: '', status: '', source: '', operator: '' },
     sort: 'new',
     page: 1,
-    period: 'all'
+    period: 'month'
   };
-  if (!state.users) {
-    state.users = [
-      { id: uid(), name: 'Admin', login: 'admin', password: 'admin123', role: 'admin' },
-      { id: uid(), name: 'Operator 1', login: 'operator1', password: 'oper123', role: 'operator' }
-    ];
-    save('crm_users', state.users);
-  }
-  // Eski boshlang'ich admin ismi "Menejer" → "Admin"
-  if (state.users.some((u) => u.role === 'admin' && u.name === 'Menejer')) {
-    state.users.forEach((u) => { if (u.role === 'admin' && u.name === 'Menejer') u.name = 'Admin'; });
-    save('crm_users', state.users);
-  }
   // Eski versiyadagi ma'lumotlarga yangi maydonlarni qo'shish
   function migrate() {
     state.customers.forEach((c) => {
@@ -107,7 +129,6 @@
     });
   }
   migrate();
-  const saveUsers = () => save('crm_users', state.users);
   const saveCustomers = () => save('crm_customers', state.customers);
   const saveTasks = () => save('crm_tasks', state.tasks);
   const me = () => state.users.find((u) => u.id === state.sessionId) || null;
@@ -205,69 +226,72 @@
   function renderLogin() {
     $('#app').innerHTML = `
       <div class="login-wrap">
-        <form class="login-card" id="login-form" autocomplete="off">
+        <form class="login-card" id="login-form">
           <div class="logo">Olcha CRM</div>
-          <p>Tizimga kirish</p>
+          <p>Hisobingizga kiring</p>
           <label for="l-login">Login</label>
-          <input id="l-login" required autocapitalize="off" autofocus>
+          <input id="l-login" required autocapitalize="off" autocomplete="username" autofocus>
           <label for="l-pass">Parol</label>
-          <input id="l-pass" type="password" required>
-          <div class="error" id="l-err"></div>
+          <input id="l-pass" type="password" required autocomplete="current-password">
+          <div class="error" id="l-err">${window.__CRM_OFFLINE ? "Server bilan aloqa yo'q. Internetni tekshiring." : ''}</div>
           <button class="btn primary block" type="submit">Kirish</button>
-          <div class="hint">
-            Boshlang'ich akkauntlar:<br>
-            Admin — <b>admin</b> / <b>admin123</b><br>
-            Operator — <b>operator1</b> / <b>oper123</b><br>
-            Kirgandan so'ng parollarni o'zgartiring.
-          </div>
+          <div class="hint">Login va parolni administrator beradi.</div>
         </form>
       </div>`;
   }
-  function doLogin(e) {
+  async function doLogin(e) {
     e.preventDefault();
-    const login = $('#l-login').value.trim().toLowerCase();
-    const pass = $('#l-pass').value;
-    const u = state.users.find((x) => x.login.toLowerCase() === login && x.password === pass);
-    if (!u) { $('#l-err').textContent = "Login yoki parol noto'g'ri"; return; }
-    state.sessionId = u.id;
-    save('crm_session', u.id);
-    state.view = 'home';
-    state.page = 1;
-    state.f = { q: '', status: '', source: '', operator: '' };
-    renderApp();
+    const btn = e.target.querySelector('button[type=submit]');
+    const err = $('#l-err');
+    btn.disabled = true;
+    err.textContent = '';
+    try {
+      await api('POST', '/api/login', { login: $('#l-login').value.trim(), password: $('#l-pass').value });
+      location.reload(); // ma'lumotlar foydalanuvchi roliga mos ravishda serverdan qayta yuklanadi
+    } catch (ex) {
+      err.textContent = ex.message;
+      btn.disabled = false;
+    }
   }
-  function logout() {
-    state.sessionId = null;
-    localStorage.removeItem('crm_session');
-    closeModal();
-    renderLogin();
+  async function logout() {
+    try { await api('POST', '/api/logout'); } catch (e) { /* baribir chiqamiz */ }
+    location.reload();
   }
+  // ---------- Ikonkalar (chiziqli, 18px) ----------
+  const ICONS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.6 2.6 3 5.2"/>',
+    bell: '<path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3.5h2.8l2.4 12h11.6l2-8.5H6.4"/>',
+    wallet: '<rect x="3" y="6" width="18" height="14" rx="2.5"/><path d="M3 10h18M16 15h2"/>',
+    check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16.5 9.5"/>',
+    box: '<path d="m3 7.5 9-4.5 9 4.5v9L12 21l-9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'
+  };
+  const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
   // ---------- Asosiy qobiq ----------
   function renderApp() {
     const u = me();
     if (!u) { renderLogin(); return; }
     const due = dueCount();
-    const nav = [
-      ['home', 'Bosh sahifa', 0],
-      ['customers', 'Mijozlar', 0],
-      ['tasks', 'Eslatmalar', due],
-      ['report', 'Hisobot', 0],
-      ['sales', 'Sotuvlar', 0],
-      ['products', 'Mahsulotlar', 0],
-      ['orders', 'Buyurtmalar', 0],
-      ['payments', "To'lovlar", 0]
+    // Menyu: [kalit, nom, belgi soni, ikonka] — guruhlarga bo'lingan
+    const groups = [
+      ['', [['home', 'Bosh sahifa', 0, 'home'], ['customers', 'Mijozlar', 0, 'users'], ['tasks', 'Eslatmalar', due, 'bell'], ['report', 'Hisobot', 0, 'chart']]],
+      ['Savdo', [['orders', 'Buyurtmalar', 0, 'cart'], ['payments', "To'lovlar", 0, 'wallet'], ['sales', 'Sotuvlar', 0, 'check'], ['products', 'Mahsulotlar', 0, 'box']]]
     ];
-    if (isAdmin()) nav.push(['staff', 'Xodimlar', 0]);
-    if (isAdmin()) nav.push(['users', 'Sozlamalar', 0]);
+    if (isAdmin()) groups.push(['Boshqaruv', [['users', 'Sozlamalar', 0, 'gear']]]);
     $('#app').innerHTML = `
       <div class="layout">
         <aside class="sidebar">
           <div class="brand">Olcha <span>CRM</span></div>
-          <nav>
-            ${nav.map(([k, label, n]) => `
-              <button class="nav-btn ${state.view === k ? 'active' : ''}" data-nav="${k}">
-                ${label}${n ? `<span class="badge">${n}</span>` : ''}
-              </button>`).join('')}
+          <nav aria-label="Asosiy menyu">
+            ${groups.map(([title, items]) => `
+              ${title ? `<div class="nav-group">${title}</div>` : ''}
+              ${items.map(([k, label, n, ic]) => `
+                <button class="nav-btn ${state.view === k ? 'active' : ''}" data-nav="${k}" ${state.view === k ? 'aria-current="page"' : ''}>
+                  <span class="nav-l">${icon(ic)}${label}</span>${n ? `<span class="badge">${n}</span>` : ''}
+                </button>`).join('')}`).join('')}
           </nav>
           <div class="user-box">
             <div><b>${esc(u.name)}</b><small>${ROLES[u.role]}</small></div>
@@ -535,9 +559,9 @@
       const list = await r.json();
       box.innerHTML = list.length ? list.map((f) => `
         <div class="file-row">
-          <a href="/api/files/download?key=${encodeURIComponent(f.key)}">${esc(f.name)}</a>
+          <a href="/api/files/download?key=${encodeURIComponent(f.key)}">📄 ${esc(f.name)}</a>
           <small>${fmtSize(f.size)}</small>
-          <button type="button" class="btn small danger" data-act="del-file" data-id="${esc(cid)}" data-key="${esc(f.key)}">✕</button>
+          ${isAdmin() ? `<button type="button" class="btn small danger" data-act="del-file" data-id="${esc(cid)}" data-key="${esc(f.key)}" aria-label="O'chirish">✕</button>` : ''}
         </div>`).join('') : "Hujjat yo'q";
     } catch (e) { box.textContent = "Hujjatlar serveridan yuklab bo'lmadi"; }
   }
@@ -780,23 +804,54 @@
   // ---------- Hisobot ----------
   function periodFilter(list) {
     if (state.period === 'all') return list;
-    const days = { today: 0, week: 6, month: 29 }[state.period];
+    const days = { week: 6, month: 29 }[state.period];
     const from = addDays(-days);
     return list.filter((c) => isoDate(new Date(c.createdAt)) >= from);
   }
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
   const sumAmount = (arr) => arr.filter((c) => c.status === 'sotib_oldi').reduce((s, c) => s + (+c.amount || 0), 0);
-  function dailyChart(list) {
-    const days = [];
-    for (let i = 13; i >= 0; i--) days.push(addDays(-i));
-    const counts = days.map((d) => list.filter((c) => isoDate(new Date(c.createdAt)) === d).length);
+  // Diagramma tanlangan davrga moslashadi: 7/30 kun — kunlar, butun davr — oylar bo'yicha
+  const MONTHS = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyun', 'Iyul', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'];
+  function trendBuckets(all) {
+    const p = state.period;
+    if (p === 'all') {
+      const months = all.map((c) => c.createdAt.slice(0, 7));
+      const now = todayISO().slice(0, 7);
+      let start = months.length ? months.reduce((a, b) => (a < b ? a : b)) : now;
+      const out = [];
+      let [y, m] = start.split('-').map(Number);
+      const [ny, nm] = now.split('-').map(Number);
+      while (y < ny || (y === ny && m <= nm)) {
+        const key = `${y}-${pad(m)}`;
+        out.push({ key, label: `${MONTHS[m - 1]} ${String(y).slice(2)}`, title: `${MONTHS[m - 1]} ${y}`, match: (c) => c.createdAt.slice(0, 7) === key });
+        if (++m > 12) { m = 1; y++; }
+      }
+      return { title: "Oylar bo'yicha kelgan mijozlar", items: out.slice(-12) };
+    }
+    const n = p === 'month' ? 30 : 7;
+    const items = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const d = addDays(-i);
+      items.push({ key: d, label: `${d.slice(8, 10)}.${d.slice(5, 7)}`, title: fmtDate(d), match: (c) => isoDate(new Date(c.createdAt)) === d });
+    }
+    return { title: `Oxirgi ${n} kunda kelgan mijozlar`, items };
+  }
+  function trendChart(all) {
+    const { title, items } = trendBuckets(all);
+    const counts = items.map((b) => all.filter(b.match).length);
+    const total = counts.reduce((a, b) => a + b, 0);
     const max = Math.max(1, ...counts);
-    return `<div class="chart">${days.map((d, i) => `
-      <div class="col" title="${fmtDate(d)}: ${counts[i]} ta">
-        <span class="v">${counts[i] || ''}</span>
-        <div class="bw"><div class="b" style="height:${Math.round((counts[i] / max) * 100)}%"></div></div>
-        <span class="l">${d.slice(8, 10)}.${d.slice(5, 7)}</span>
-      </div>`).join('')}</div>`;
+    const every = items.length > 14 ? 5 : 1; // zich bo'lsa, har 5-yorliq
+    const body = total
+      ? `<div class="chart" role="img" aria-label="${esc(title)}">${items.map((b, i) => `
+          <div class="col" title="${b.title}: ${counts[i]} ta">
+            <span class="v">${counts[i] || ''}</span>
+            <div class="bw"><div class="b" style="height:${Math.round((counts[i] / max) * 100)}%"></div></div>
+            <span class="l">${i % every === 0 || i === items.length - 1 ? b.label : ''}</span>
+          </div>`).join('')}</div>`
+      : `<div class="chart-empty">Bu davrda yangi mijoz kelmagan.
+          ${state.period !== 'all' ? '<button class="link" data-act="period-all">Butun davrni ko\'rish</button>' : ''}</div>`;
+    return `<div class="card"><div class="card-head"><h2>${title}</h2><span class="muted">Jami: ${total}</span></div>${body}</div>`;
   }
   function viewReport() {
     const all = myCustomers();
@@ -834,12 +889,11 @@
     }
     return `
       <div class="page-head">
-        <h1>Hisobot</h1>
-        <select id="period" style="width:auto">
-          <option value="all" ${state.period === 'all' ? 'selected' : ''}>Butun davr</option>
-          <option value="today" ${state.period === 'today' ? 'selected' : ''}>Bugun</option>
+        <div><h1>Hisobot</h1><div class="muted">${isAdmin() ? 'Barcha operatorlar' : 'Faqat sizning mijozlaringiz'}</div></div>
+        <select id="period" style="width:auto" aria-label="Davr">
           <option value="week" ${state.period === 'week' ? 'selected' : ''}>Oxirgi 7 kun</option>
           <option value="month" ${state.period === 'month' ? 'selected' : ''}>Oxirgi 30 kun</option>
+          <option value="all" ${state.period === 'all' ? 'selected' : ''}>Butun davr</option>
         </select>
       </div>
       <div class="stats">
@@ -850,10 +904,7 @@
         <div class="stat"><small>Konversiya</small><b>${pct(bought, total)}%</b></div>
         <div class="stat"><small>Sotuv summasi</small><b style="font-size:20px">${fmtMoney(sumAmount(list))} <small>so'm</small></b></div>
       </div>
-      <div class="card">
-        <h2>Oxirgi 14 kunda kelgan mijozlar</h2>
-        ${dailyChart(all)}
-      </div>
+      ${trendChart(all)}
       <div class="grid-2">
         <div class="card">
           <h2>Manbalar bo'yicha taqqoslash</h2>
@@ -886,11 +937,33 @@
       </div>
       ${opBlock}`;
   }
-  // ---------- Sozlamalar (faqat admin): foydalanuvchilar + zaxira ----------
+  // ---------- Rollar va ruxsatlar (README'dagi jadval bilan bir xil) ----------
+  // [amal, admin, operator]  — server ham aynan shu qoidalarni tekshiradi
+  const PERMS = [
+    ['Barcha mijozlarni ko\'rish', true, false],
+    ['O\'z mijozlarini ko\'rish va tahrirlash', true, true],
+    ['Mijoz qo\'shish', true, true],
+    ['Mijozni operatorga biriktirish', true, false],
+    ['Mijozni o\'chirish', true, false],
+    ['Eslatma qo\'yish', true, true],
+    ['Buyurtma kiritish va holatini o\'zgartirish', false, true],
+    ['To\'lov kiritish', false, true],
+    ['Buyurtma va to\'lovni o\'chirish', true, false],
+    ['Mahsulot katalogini boshqarish', true, false],
+    ['Hujjat yuklash (S3)', true, true],
+    ['Hujjatni o\'chirish', true, false],
+    ['To\'liq hisobot va operatorlar natijasi', true, false],
+    ['O\'z hisoboti', true, true],
+    ['Xodim qo\'shish, parolini tiklash', true, false],
+    ['Zaxira nusxa olish va tiklash', true, false],
+    ['O\'z parolini o\'zgartirish', true, true]
+  ];
+  const yes = (v) => (v ? '<span class="perm yes" aria-label="Ruxsat bor">✓</span>' : '<span class="perm no" aria-label="Ruxsat yo\'q">—</span>');
+  // ---------- Sozlamalar (faqat admin): foydalanuvchilar, ruxsatlar, zaxira ----------
   function viewUsers() {
     return `
       <div class="page-head">
-        <h1>Sozlamalar</h1>
+        <div><h1>Sozlamalar</h1><div class="muted">Xodimlar, ruxsatlar va zaxira nusxa</div></div>
         <button class="btn primary" data-act="add-user">+ Yangi operator</button>
       </div>
       <div class="group-title" style="margin-top:0">Foydalanuvchilar</div>
@@ -900,24 +973,32 @@
           <tbody>
             ${state.users.map((u) => `
               <tr>
-                <td data-label="Ism"><b>${esc(u.name)}</b></td>
+                <td data-label="Ism"><b>${esc(u.name)}</b>${u.id === state.sessionId ? ' <span class="muted">(siz)</span>' : ''}</td>
                 <td data-label="Login">${esc(u.login)}</td>
-                <td data-label="Rol">${ROLES[u.role]}</td>
+                <td data-label="Rol"><span class="role role-${esc(u.role)}">${ROLES[u.role]}</span></td>
                 <td data-label="Mijozlar">${u.role === 'operator' ? state.customers.filter((c) => c.operatorId === u.id).length : '—'}</td>
                 <td class="no-label">
                   <div class="actions">
-                    <button class="btn small" data-act="pass-user" data-id="${u.id}">Parolni o'zgartirish</button>
-                    ${u.id !== state.sessionId ? `<button class="btn small danger" data-act="del-user" data-id="${u.id}">O'chirish</button>` : ''}
+                    ${u.id !== state.sessionId ? `<button class="btn small" data-act="pass-user" data-id="${u.id}">Parolni tiklash</button>
+                    <button class="btn small danger" data-act="del-user" data-id="${u.id}">O'chirish</button>` : ''}
                   </div>
                 </td>
               </tr>`).join('')}
           </tbody>
         </table>
       </div>
+      <div class="group-title">Rollar va ruxsatlar</div>
+      <div class="table-wrap">
+        <table class="perms">
+          <thead><tr><th>Amal</th><th>Admin</th><th>Operator</th></tr></thead>
+          <tbody>${PERMS.map(([a, ad, op]) => `<tr><td>${a}</td><td>${yes(ad)}</td><td>${yes(op)}</td></tr>`).join('')}</tbody>
+        </table>
+      </div>
       <div class="group-title">Zaxira nusxa</div>
       <div class="card">
-        <p class="muted">Barcha ma'lumotlar shu brauzerda saqlanadi. Brauzer tozalansa yoki boshqa kompyuterga o'tsangiz,
-          ma'lumot yo'qolishi mumkin. Shuning uchun muntazam zaxira nusxa oling va kerak bo'lsa shu fayldan tiklang.</p>
+        <p class="muted">Ma'lumotlar Amazon RDS bazasida saqlanadi va baza har kuni avtomatik zaxiralanadi.
+          Qo'shimcha ravishda bu yerdan JSON fayl ko'rinishida nusxa olib qo'yishingiz mumkin.
+          Foydalanuvchilar va parollar faylga kirmaydi.</p>
         <div class="btns">
           <button class="btn" data-act="backup">⬇ Zaxira yuklab olish (.json)</button>
           <button class="btn" data-act="restore">⬆ Zaxiradan tiklash</button>
@@ -925,16 +1006,17 @@
         <input type="file" id="restore-file" accept=".json,application/json" hidden>
       </div>`;
   }
+  const PASS_HINT = 'kamida 8 belgi';
   function userForm() {
     return `
       <form id="user-form">
         <h2>Yangi operator</h2>
-        <label>Ism</label>
+        <label for="u-name">Ism</label>
         <input id="u-name" required>
-        <label>Login</label>
-        <input id="u-login" required autocapitalize="off">
-        <label>Parol (kamida 6 belgi)</label>
-        <input id="u-pass" type="text" required minlength="6">
+        <label for="u-login">Login</label>
+        <input id="u-login" required autocapitalize="off" pattern="[a-zA-Z0-9._\\-]{3,32}" title="3-32 belgi: harf, raqam, . _ -">
+        <label for="u-pass">Parol (${PASS_HINT})</label>
+        <input id="u-pass" type="text" required minlength="8" autocomplete="new-password">
         <div class="error" id="u-err"></div>
         <div class="modal-actions">
           <button type="button" class="btn" data-act="close">Bekor qilish</button>
@@ -942,51 +1024,45 @@
         </div>
       </form>`;
   }
-  function submitUser(e) {
+  async function submitUser(e) {
     e.preventDefault();
-    const name = $('#u-name').value.trim();
-    const login = $('#u-login').value.trim().toLowerCase();
-    const password = $('#u-pass').value;
-    if (state.users.some((u) => u.login.toLowerCase() === login)) {
-      $('#u-err').textContent = 'Bunday login mavjud'; return;
-    }
-    state.users.push({ id: uid(), name, login, password, role: 'operator' });
-    saveUsers();
-    closeModal();
-    renderMain();
+    try {
+      const r = await api('POST', '/api/users', {
+        name: $('#u-name').value.trim(), login: $('#u-login').value.trim(), password: $('#u-pass').value
+      });
+      state.users = r.users;
+      closeModal(); renderMain(); toast("Operator qo'shildi", 'ok');
+    } catch (ex) { $('#u-err').textContent = ex.message; }
   }
-  function changePassword(id) {
+  async function changePassword(id) {
     const u = state.users.find((x) => x.id === id);
-    const p = prompt(`"${u.name}" uchun yangi parol (kamida 6 belgi):`);
+    const p = prompt(`"${u.name}" uchun yangi parol (${PASS_HINT}):`);
     if (p == null) return;
-    if (p.length < 6) { alert('Parol juda qisqa'); return; }
-    u.password = p;
-    saveUsers();
-    alert("Parol o'zgartirildi");
+    try {
+      await api('POST', `/api/users/${encodeURIComponent(id)}/password`, { password: p });
+      toast("Parol o'zgartirildi", 'ok');
+    } catch (ex) { alert(ex.message); }
   }
-  function deleteUser(id) {
+  async function deleteUser(id) {
     const u = state.users.find((x) => x.id === id);
-    if (state.customers.some((c) => c.operatorId === id)) {
-      alert("Bu operatorda mijozlar bor. Avval ularni boshqa operatorga biriktiring.");
-      return;
-    }
     if (!confirm(`"${u.name}" ni o'chirasizmi?`)) return;
-    state.users = state.users.filter((x) => x.id !== id);
-    state.tasks = state.tasks.filter((t) => t.operatorId !== id);
-    saveUsers(); saveTasks();
-    renderMain();
+    try {
+      const r = await api('DELETE', `/api/users/${encodeURIComponent(id)}`);
+      state.users = r.users;
+      renderMain(); toast("Xodim o'chirildi", 'ok');
+    } catch (ex) { alert(ex.message); }
   }
   // O'z parolini o'zgartirish (har bir foydalanuvchi uchun)
   function passForm() {
     return `
       <form id="pass-form">
         <h2>Parolni o'zgartirish</h2>
-        <label>Joriy parol</label>
-        <input id="p-old" type="password" required>
-        <label>Yangi parol (kamida 6 belgi)</label>
-        <input id="p-new" type="password" required minlength="6">
-        <label>Yangi parolni takrorlang</label>
-        <input id="p-new2" type="password" required minlength="6">
+        <label for="p-old">Joriy parol</label>
+        <input id="p-old" type="password" required autocomplete="current-password">
+        <label for="p-new">Yangi parol (${PASS_HINT})</label>
+        <input id="p-new" type="password" required minlength="8" autocomplete="new-password">
+        <label for="p-new2">Yangi parolni takrorlang</label>
+        <input id="p-new2" type="password" required minlength="8" autocomplete="new-password">
         <div class="error" id="p-err"></div>
         <div class="modal-actions">
           <button type="button" class="btn" data-act="close">Bekor qilish</button>
@@ -994,52 +1070,48 @@
         </div>
       </form>`;
   }
-  function submitPass(e) {
+  async function submitPass(e) {
     e.preventDefault();
-    const u = me();
     const err = $('#p-err');
-    if ($('#p-old').value !== u.password) { err.textContent = "Joriy parol noto'g'ri"; return; }
     const np = $('#p-new').value;
-    if (np.length < 6) { err.textContent = 'Yangi parol juda qisqa'; return; }
     if (np !== $('#p-new2').value) { err.textContent = 'Yangi parollar bir xil emas'; return; }
-    u.password = np;
-    saveUsers();
-    closeModal();
-    alert("Parol o'zgartirildi");
+    try {
+      await api('POST', '/api/password', { oldPassword: $('#p-old').value, newPassword: np });
+      closeModal(); toast("Parol o'zgartirildi", 'ok');
+    } catch (ex) { err.textContent = ex.message; }
   }
-  // ---------- Zaxira nusxa ----------
+  // ---------- Zaxira nusxa (faqat admin) ----------
   function backupJSON() {
     const data = {
-      app: 'olcha-crm', version: 2, exportedAt: new Date().toISOString(),
-      users: state.users, customers: state.customers, tasks: state.tasks, extra: X
+      app: 'olcha-crm', version: 6, exportedAt: new Date().toISOString(),
+      customers: state.customers, tasks: state.tasks, extra: X
     };
     download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `olcha_zaxira_${todayISO()}.json`);
   }
   function restoreJSON(file) {
     const fr = new FileReader();
-    fr.onload = () => {
+    fr.onload = async () => {
       let d;
       try {
         d = JSON.parse(fr.result);
-        if (!Array.isArray(d.users) || !Array.isArray(d.customers) || !Array.isArray(d.tasks)) throw new Error('format');
-        if (!d.users.some((u) => u.role === 'admin')) throw new Error('admin');
-      } catch (err) {
-        alert("Fayl noto'g'ri yoki buzilgan.");
-        return;
-      }
-      if (!confirm(`Zaxiradan tiklansinmi? Hozirgi ma'lumotlar o'chadi.\nMijozlar: ${d.customers.length}, eslatmalar: ${d.tasks.length}`)) return;
-      state.users = d.users; state.customers = d.customers; state.tasks = d.tasks;
-      if (d.extra) { X.products = d.extra.products || []; X.orders = d.extra.orders || []; X.payments = d.extra.payments || []; save('crm_extra', X); }
-      migrate();
-      saveUsers(); saveCustomers(); saveTasks();
-      if (!me()) { logout(); alert('Tiklandi. Qaytadan kiring.'); return; }
-      renderApp();
-      alert('Ma\'lumotlar tiklandi.');
+        if (!Array.isArray(d.customers) || !Array.isArray(d.tasks)) throw new Error('format');
+      } catch (err) { alert("Fayl noto'g'ri yoki buzilgan."); return; }
+      if (!confirm(`Zaxiradan tiklansinmi? Hozirgi mijozlar, eslatmalar va savdo ma'lumotlari almashtiriladi.\nMijozlar: ${d.customers.length}, eslatmalar: ${d.tasks.length}`)) return;
+      try {
+        await api('POST', '/api/restore', { customers: d.customers, tasks: d.tasks, extra: d.extra || {} });
+        alert("Ma'lumotlar tiklandi.");
+        location.reload();
+      } catch (ex) { alert('Tiklab bo\'lmadi: ' + ex.message); }
     };
     fr.readAsText(file);
   }
   // ---------- YANGI BO'LIMLAR: Sotuvlar, Mahsulotlar, Buyurtmalar, To'lovlar, Xodimlar ----------
-  const X = load('crm_extra', { products: [], orders: [], payments: [] }); // yangi ma'lumotlar ombori
+  const X = BOOT.crm_extra || { products: [], orders: [], payments: [] }; // savdo ma'lumotlari (serverdan)
+  ['products', 'orders', 'payments'].forEach((k) => { if (!Array.isArray(X[k])) X[k] = []; });
+  // Serverda allaqachon bor yozuvlar ro'yxati (o'chirilganini aniqlash uchun)
+  synced.crm_customers = idsOf(state.customers);
+  synced.crm_tasks = idsOf(state.tasks);
+  ['products', 'orders', 'payments'].forEach((k) => { synced[k] = idsOf(X[k]); });
   const ORDER_ST = ['Yangi', 'Yetkazilmoqda', 'Yetkazildi', 'Rad etildi'];
   const opt = (list, sel) => list.map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
   const prod = (id) => X.products.find((p) => p.id === id) || { name: '—', price: 0 };
@@ -1179,7 +1251,7 @@
     const p = X.products.find((x) => x.id === $('#o-prod').value);
     const qty = Math.max(1, parseInt($('#o-qty').value, 10) || 1);
     if (!c || !p || isAdmin() || c.operatorId !== me().id) return;
-    X.orders.push({ id: uid(), customerId: cid, productId: p.id, qty, status: 'Yangi', price: p.price });
+    X.orders.push({ id: uid(), customerId: cid, productId: p.id, qty, status: 'Yangi', price: p.price, at: new Date().toISOString() });
     addHistory(c, 'order', `Buyurtma: ${p.name} × ${qty} (${fmtMoney(p.price * qty)} so'm)`);
     saveCustomers();
     closeModal();
@@ -1238,10 +1310,7 @@
         ['Buyurtma', "Summa (so'm)", 'Sana'],
         pays.map((p) => ({ id: p.id, cells: [esc(orderName(p.orderId)), fmtMoney(p.amount), p.at ? fmtDateTime(p.at) : '—'] })), 'payments',
         `${note}<div class="stats">${stat("To'langan (so'm)", fmtMoney(pays.reduce((a, p) => a + p.amount, 0)))}${stat("Qarz (so'm)", fmtMoney(debt))}</div>${debtorsBlock()}`);
-    },
-    // Xodimlar: foydalanuvchilar ro'yxati (faqat admin; qo'shish "Sozlamalar"da)
-    staff: () => (isAdmin() ? page('Xodimlar', '', ['Ism', 'Login', 'Rol', 'Mijozlar'],
-      state.users.map((u) => ({ cells: [esc(u.name), esc(u.login), ROLES[u.role], state.customers.filter((c) => c.operatorId === u.id).length] })), '') : '')
+    }
   };
   // Qo'shish / o'chirish / holatni o'zgartirish (hamma yangi sahifalar uchun umumiy)
   const saveX = () => { save('crm_extra', X); renderMain(); };
@@ -1266,6 +1335,7 @@
       if (!c || c.operatorId !== me().id || !p) return alert("Mijoz yoki mahsulot noto'g'ri.");
       if (!(o.qty >= 1)) return alert("Soni kamida 1 bo'lishi kerak.");
       o.price = p.price; // narx buyurtma paytida qotiriladi
+      o.at = new Date().toISOString();
       addHistory(c, 'order', `Buyurtma: ${p.name} × ${o.qty} (${fmtMoney(p.price * o.qty)} so'm)`);
       saveCustomers();
     }
@@ -1345,6 +1415,7 @@
     if (act === 'history') return openModal(historyHtml(id));
     if (act === 'upload-file') return uploadFile(id);
     if (act === 'del-file') return deleteFile(el.dataset.key, id);
+    if (act === 'period-all') { state.period = 'all'; renderMain(); return; }
     if (act === 'export') return exportCSV();
     if (act === 'import') return openModal(importForm());
     if (act === 'page') {

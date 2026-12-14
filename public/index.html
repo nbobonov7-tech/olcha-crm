@@ -6,23 +6,26 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafc" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#151519" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Olcha CRM — mijozlar, buyurtmalar va to'lovlarni boshqarish tizimi">
 <title>Olcha CRM</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%237c4ddb'/%3E%3Ctext x='16' y='22' font-family='system-ui,sans-serif' font-size='17' font-weight='700' fill='white' text-anchor='middle'%3EO%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <link rel="preload" href="app.js" as="script">
 </head>
 <body>
-<div id="app"></div>
+<div id="app"><div class="boot">Yuklanmoqda…</div></div>
 <div id="modal-root"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
-// Avval serverdagi (RDS) ma'lumotni olamiz, keyin ilovani ishga tushiramiz
+// Ma'lumotlar faqat serverda (Amazon RDS). Brauzerda saqlanmaydi:
+// avvalgi versiyalardan qolgan nusxalar ham tozalanadi.
+['crm_users', 'crm_customers', 'crm_tasks', 'crm_extra', 'crm_session'].forEach((k) => localStorage.removeItem(k));
 (async () => {
+  window.__CRM = null;
   try {
-    const r = await fetch('/api/store');
-    if (r.ok) {
-      const d = await r.json();
-      Object.keys(d).forEach((k) => localStorage.setItem(k, JSON.stringify(d[k])));
-    }
-  } catch (e) { /* server yo'q bo'lsa, localStorage bilan ishlaydi */ }
+    const r = await fetch('/api/store', { credentials: 'same-origin' });
+    if (r.ok) window.__CRM = await r.json();
+  } catch (e) { window.__CRM_OFFLINE = true; }
   const s = document.createElement('script');
   s.src = 'app.js';
   document.body.appendChild(s);
