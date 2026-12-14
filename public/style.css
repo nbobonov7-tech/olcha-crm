@@ -667,15 +667,18 @@ table.perms td:not(:first-child), table.perms th:not(:first-child) { text-align:
 
 /* Buyurtma kartochkasi (kanban) */
 .oc-img {
-  /* Hamma kartada bir xil "rasm oynasi": mahsulot qirqilmaydi, markazda turadi */
-  aspect-ratio: 4 / 3; width: 100%; display: grid; place-items: center; overflow: hidden;
-  padding: 12px; border-radius: 10px;
-  background: radial-gradient(120% 90% at 50% 40%, #fff 55%, oklch(95.5% 0.004 286));
-  border: 1px solid var(--line);
+  /* Hamma kartada bir xil rasm oynasi (olcha.uz uslubi): och fon, mahsulot o'rtada, qirqilmaydi */
+  position: relative; aspect-ratio: 4 / 3; width: 100%; overflow: hidden;
+  border-radius: 12px; background: #f4f4f6;
 }
-.oc-img img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; transition: transform .25s var(--ease); }
-.kcard:hover .oc-img img { transform: scale(1.04); }
-.oc-img .ic { width: 40px; height: 40px; color: oklch(72% 0.01 286); }
+.oc-img img {
+  position: absolute; inset: 9%; width: 82%; height: 82%;
+  object-fit: contain; object-position: center;
+  mix-blend-mode: multiply; /* oq fonli rasm kulrang fonga qo'shilib ketadi */
+  transition: transform .25s var(--ease);
+}
+.kcard:hover .oc-img img { transform: scale(1.05); }
+.oc-img > .ic { position: absolute; inset: 0; margin: auto; width: 40px; height: 40px; color: #a3a3ad; }
 .oc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .oc-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oc-dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 0; font-size: 13px; }
