@@ -118,7 +118,9 @@
     f: { q: '', status: '', source: '', operator: '' },
     sort: 'new',
     page: 1,
-    period: 'month'
+    period: 'month',
+    homePeriod: '30',
+    pf: { q: '', op: '' }
   };
   // Eski versiyadagi ma'lumotlarga yangi maydonlarni qo'shish
   function migrate() {
@@ -267,6 +269,8 @@
     wallet: '<rect x="3" y="6" width="18" height="14" rx="2.5"/><path d="M3 10h18M16 15h2"/>',
     check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16.5 9.5"/>',
     box: '<path d="m3 7.5 9-4.5 9 4.5v9L12 21l-9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/>',
+    kanban: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'
   };
   const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
@@ -291,7 +295,7 @@
     </svg>`;
   }
   // Ko'z qorachiqlari kursor tomonga suriladi (harakatni kamaytirish sozlamasi yoqilgan bo'lsa — yo'q)
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (window.matchMedia && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     let mx = 0, my = 0, raf = 0;
     const look = () => {
       raf = 0;
@@ -316,7 +320,7 @@
     const due = dueCount();
     // Menyu: [kalit, nom, belgi soni, ikonka] — guruhlarga bo'lingan
     const groups = [
-      ['', [['home', 'Bosh sahifa', 0, 'home'], ['customers', 'Mijozlar', 0, 'users'], ['tasks', 'Eslatmalar', due, 'bell'], ['report', 'Hisobot', 0, 'chart']]],
+      ['', [['home', 'Bosh sahifa', 0, 'home'], ['customers', 'Mijozlar', 0, 'users'], ['pipeline', 'Voronka', 0, 'kanban'], ['tasks', 'Eslatmalar', due, 'bell'], ['report', 'Hisobot', 0, 'chart']]],
       ['Savdo', [['orders', 'Buyurtmalar', 0, 'cart'], ['payments', "To'lovlar", 0, 'wallet'], ['sales', 'Sotuvlar', 0, 'check'], ['products', 'Mahsulotlar', 0, 'box']]]
     ];
     if (isAdmin()) groups.push(['Boshqaruv', [['users', 'Sozlamalar', 0, 'gear']]]);
@@ -333,14 +337,20 @@
                 </button>`).join('')}`).join('')}
           </nav>
           <div class="user-box">
-            <div><b>${esc(u.name)}</b><small>${ROLES[u.role]}</small></div>
             <div class="ubtns">
               <button class="btn small" data-act="own-pass">Parol</button>
               <button class="btn small" data-act="logout">Chiqish</button>
             </div>
           </div>
         </aside>
-        <main id="main"></main>
+        <div class="content">
+          <header class="topbar">
+            <label class="gsearch">${icon('search')}<input id="g-search" type="search" placeholder="Mijozni qidirish (ism yoki telefon) va Enter" aria-label="Mijozni qidirish"></label>
+            <button class="tb-btn" data-nav="tasks" aria-label="Eslatmalar: ${due} ta">${icon('bell')}${due ? `<span class="dot">${due}</span>` : ''}</button>
+            <div class="tb-user">${avatar(u.name)}<div><b>${esc(u.name)}</b><small>${ROLES[u.role]}</small></div></div>
+          </header>
+          <main id="main"></main>
+        </div>
       </div>`;
     renderMain();
   }
@@ -349,35 +359,179 @@
     if (!main) return;
     if (state.view === 'home') main.innerHTML = viewHome();
     else if (state.view === 'customers') { main.innerHTML = viewCustomers(); renderList(); }
+    else if (state.view === 'pipeline') main.innerHTML = viewPipeline();
     else if (state.view === 'tasks') main.innerHTML = viewTasks();
     else if (state.view === 'report') main.innerHTML = viewReport();
     else if (state.view === 'users' && isAdmin()) main.innerHTML = viewUsers();
     else if (PAGES[state.view]) main.innerHTML = PAGES[state.view]();
   }
+  // ---------- Umumiy: avatar, qisqa summa ----------
+  const AV_COLORS = ['#7c4ddb', '#2f7be0', '#16915a', '#d98a0b', '#d93f4c', '#0e9aa7', '#b4459c', '#5b6b8a'];
+  function avatar(name, size = '') {
+    const parts = String(name || '?').trim().split(/\s+/);
+    const ini = ((parts[0] || '?')[0] + (parts[1] ? parts[1][0] : '')).toUpperCase();
+    let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return `<span class="av ${size}" style="--av:${AV_COLORS[h % AV_COLORS.length]}" aria-hidden="true">${esc(ini)}</span>`;
+  }
+  function fmtShort(n) {
+    n = +n || 0;
+    if (n >= 1e9) return (n / 1e9).toFixed(n >= 1e10 ? 0 : 1).replace('.0', '') + ' mlrd';
+    if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace('.0', '') + ' mln';
+    if (n >= 1e3) return Math.round(n / 1e3) + ' ming';
+    return String(Math.round(n));
+  }
+  // ---------- Sotuv hodisalari: yetkazilgan buyurtmalar (+ eski versiyadagi qo'lda summalar) ----------
+  function salesEvents() {
+    const mine = myCustomers();
+    const ids = new Set(mine.map((c) => c.id));
+    const ev = [];
+    const withOrders = new Set();
+    X.orders.forEach((o) => {
+      if (o.status !== 'Yetkazildi' || !ids.has(o.customerId)) return;
+      const c = findCustomer(o.customerId);
+      withOrders.add(o.customerId);
+      ev.push({ date: isoDate(new Date(o.at || c.createdAt)), amount: sum(o) });
+    });
+    mine.forEach((c) => {
+      if (c.status === 'sotib_oldi' && +c.amount > 0 && !withOrders.has(c.id)) ev.push({ date: isoDate(new Date(c.createdAt)), amount: +c.amount });
+    });
+    return ev;
+  }
+  // ---------- Bosh sahifa: davr ----------
+  const HOME_PERIODS = [['7', '7 kun'], ['30', '30 kun'], ['365', '1 yil'], ['all', 'Hammasi']];
+  function periodRange(p) {
+    if (p === 'all') return null;
+    const n = +p;
+    return { from: addDays(-(n - 1)), to: todayISO(), pfrom: addDays(-(2 * n - 1)), pto: addDays(-n) };
+  }
+  function trend(cur, prev) {
+    if (prev == null) return '';
+    if (!prev) return cur ? '<span class="trend up">↗ yangi</span>' : '<span class="trend">—</span>';
+    const d = ((cur - prev) / prev) * 100;
+    const cls = d > 0.05 ? 'up' : d < -0.05 ? 'down' : '';
+    return `<span class="trend ${cls}">${d > 0 ? '↗' : d < 0 ? '↘' : '→'} ${Math.abs(d).toFixed(1)}%</span>`;
+  }
+  // Kartochka: qiymat, o'tgan davr bilan solishtirish, chiziqda o'tgan davr belgisi
+  function kpi(title, value, cur, prev, unit = '', barPct = null) {
+    const max = Math.max(cur, prev || 0) || 1;
+    const fill = barPct != null ? barPct : Math.round((cur / max) * 100);
+    const mark = barPct != null || prev == null ? null : Math.round(((prev || 0) / max) * 100);
+    return `<div class="kpi">
+      <div class="kpi-top"><span>${title}</span>${prev != null ? '<small>o\'tgan davrga nisbatan</small>' : ''}</div>
+      <div class="kbar"><i style="width:${fill}%"></i>${mark != null ? `<b style="left:${mark}%" title="O'tgan davr"></b>` : ''}</div>
+      <div class="kpi-val"><strong>${value}</strong>${unit ? `<em>${unit}</em>` : ''}${trend(cur, prev)}</div>
+    </div>`;
+  }
+  // ---------- Daromad grafigi (SVG maydon grafigi + kursor ostida qiymat) ----------
+  let chartSeries = [];
+  function revenueChart(p) {
+    const ev = salesEvents();
+    let buckets = [];
+    if (p === 'all' || p === '365') {
+      const now = todayISO().slice(0, 7);
+      let start = p === '365' ? addDays(-364).slice(0, 7) : (ev.length ? ev.map((e) => e.date.slice(0, 7)).sort()[0] : now);
+      const allC = myCustomers().map((c) => c.createdAt.slice(0, 7)).sort()[0];
+      if (p === 'all' && allC && allC < start) start = allC;
+      let [y, m] = start.split('-').map(Number);
+      const [ny, nm] = now.split('-').map(Number);
+      while (y < ny || (y === ny && m <= nm)) {
+        const key = `${y}-${pad(m)}`;
+        buckets.push({ key, label: `${MONTHS[m - 1]} ${String(y).slice(2)}`, full: `${MONTHS[m - 1]} ${y}`, match: (d) => d.slice(0, 7) === key });
+        if (++m > 12) { m = 1; y++; }
+      }
+      if (buckets.length < 2) buckets.unshift({ key: 'x', label: '', full: '', match: () => false });
+    } else {
+      const n = +p;
+      for (let i = n - 1; i >= 0; i--) {
+        const d = addDays(-i);
+        buckets.push({ key: d, label: `${d.slice(8, 10)}.${d.slice(5, 7)}`, full: fmtDate(d), match: (x) => x === d });
+      }
+    }
+    chartSeries = buckets.map((b) => ({ label: b.full, v: ev.filter((e) => b.match(e.date)).reduce((a, e) => a + e.amount, 0) }));
+    const total = chartSeries.reduce((a, s) => a + s.v, 0);
+    const max = Math.max(1, ...chartSeries.map((s) => s.v)) * 1.12;
+    const W = 1000, H = 260, n = chartSeries.length;
+    const pts = chartSeries.map((s, i) => [(i / (n - 1)) * W, H - (s.v / max) * H]);
+    // silliq egri chiziq (Catmull-Rom → Bezier)
+    let line = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 0; i < n - 1; i++) {
+      const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, Math.min(H, p1[1] + (p2[1] - p0[1]) / 6)];
+      const c2 = [p2[0] - (p3[0] - p1[0]) / 6, Math.min(H, p2[1] - (p3[1] - p1[1]) / 6)];
+      line += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+    }
+    const every = Math.ceil(n / 8);
+    const grid = [0.25, 0.5, 0.75, 1].map((f) => `<span class="gy" style="bottom:${f * (100 / 1.12)}%">${fmtShort((max / 1.12) * f)}</span>`).join('');
+    return `<div class="card rcard">
+      <div class="card-head"><h2>Sotuv dinamikasi</h2><span class="muted">Jami: <b>${fmtMoney(total)}</b> so'm</span></div>
+      ${total ? `<div class="rchart" data-n="${n}">
+        <div class="gys">${grid}</div>
+        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="rgrad" x1="0" y1="0" x2="0" y2="1">
+            <stop class="stop-a" offset="0"/><stop class="stop-b" offset="1"/>
+          </linearGradient></defs>
+          <path d="${line} L${W},${H} L0,${H} Z" class="area"/>
+          <path d="${line}" class="ln"/>
+        </svg>
+        <div class="rguide" hidden><i></i><span></span></div>
+      </div>
+      <div class="rx">${chartSeries.map((s, i) => `<span style="left:${(i / (n - 1)) * 100}%">${i % every === 0 || i === n - 1 ? esc(buckets[i].label) : ''}</span>`).join('')}</div>`
+      : `<div class="chart-empty">Bu davrda yetkazilgan buyurtma yo'q.${p !== 'all' ? ' <button class="link" data-act="home-period" data-p="all">Butun davrni ko\'rish</button>' : ''}</div>`}
+    </div>`;
+  }
+  document.addEventListener('pointermove', (e) => {
+    const box = e.target.closest && e.target.closest('.rchart');
+    if (!box || !chartSeries.length) return;
+    const r = box.getBoundingClientRect();
+    const n = chartSeries.length;
+    const i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width) * (n - 1))));
+    const g = box.querySelector('.rguide');
+    g.hidden = false;
+    g.style.left = (i / (n - 1)) * 100 + '%';
+    g.querySelector('span').innerHTML = `${esc(chartSeries[i].label)} · <b>${fmtMoney(chartSeries[i].v)} so'm</b>`;
+    g.classList.toggle('flip', i > n * 0.7);
+    const mx = Math.max(1, ...chartSeries.map((x) => x.v)) * 1.12;
+    g.style.setProperty('--y', (100 - (chartSeries[i].v / mx) * 100) + '%');
+  });
+  document.addEventListener('pointerleave', (e) => {
+    if (e.target.classList && e.target.classList.contains('rchart')) { const g = e.target.querySelector('.rguide'); if (g) g.hidden = true; }
+  }, true);
   // ---------- Bosh sahifa ----------
   function viewHome() {
     const u = me();
     const list = myCustomers();
+    const p = state.homePeriod;
+    const rg = periodRange(p);
+    const inR = (d, a, b) => !rg || (d >= a && d <= b);
+    const cDate = (c) => isoDate(new Date(c.createdAt));
+    const ev = salesEvents();
+    const calc = (a, b) => {
+      const s = ev.filter((e) => inR(e.date, a, b));
+      const custs = list.filter((c) => inR(cDate(c), a, b));
+      const won = custs.filter((c) => c.status === 'sotib_oldi').length;
+      const rev = s.reduce((x, e) => x + e.amount, 0);
+      return { rev, deals: s.length, avg: s.length ? rev / s.length : 0, newC: custs.length, conv: custs.length ? (won / custs.length) * 100 : 0 };
+    };
+    const cur = calc(rg && rg.from, rg && rg.to);
+    const prev = rg ? calc(rg.pfrom, rg.pto) : null;
     const today = todayISO();
-    const todayNew = list.filter((c) => isoDate(new Date(c.createdAt)) === today).length;
-    const fresh = list.filter((c) => c.status === 'yangi').length;
-    const bought = list.filter((c) => c.status === 'sotib_oldi');
-    const sum = bought.reduce((s, c) => s + (+c.amount || 0), 0);
     const open = myTasks().filter((t) => !t.done && t.date <= today).sort((a, b) => a.date.localeCompare(b.date));
     const recent = list.slice().sort(SORTERS.new).slice(0, 6);
     return `
       <div class="page-head">
-        <div><h1>Salom, ${esc(u.name)}!</h1><div class="muted">Bugun: ${fmtDate(today)}</div></div>
-        <button class="btn primary" data-act="add-customer">+ Yangi mijoz</button>
+        <div><h1>Salom, ${esc(u.name)}!</h1><div class="muted">Bugun: ${fmtDate(today)}${isAdmin() ? ' · barcha operatorlar' : ''}</div></div>
+        <div class="btns">
+          <div class="seg" role="tablist" aria-label="Davr">${HOME_PERIODS.map(([k, t]) => `<button role="tab" aria-selected="${p === k}" class="${p === k ? 'on' : ''}" data-act="home-period" data-p="${k}">${t}</button>`).join('')}</div>
+          <button class="btn primary" data-act="add-customer">+ Yangi mijoz</button>
+        </div>
       </div>
-      <div class="stats">
-        <div class="stat"><small>Jami mijozlar</small><b>${list.length}</b></div>
-        <div class="stat"><small>Bugun kelgan</small><b>${todayNew}</b></div>
-        <div class="stat"><small>Aloqa kutayotgan (Yangi)</small><b style="color:var(--primary)">${fresh}</b></div>
-        <div class="stat"><small>Bugungi vazifalar</small><b style="color:var(--warn)">${open.length}</b></div>
-        <div class="stat"><small>Sotib oldi</small><b style="color:var(--ok)">${bought.length}</b></div>
-        <div class="stat"><small>Sotuv summasi</small><b style="font-size:20px">${fmtMoney(sum)} <small>so'm</small></b></div>
+      <div class="kpis">
+        ${kpi('Sotuv summasi', fmtShort(cur.rev), cur.rev, prev && prev.rev, "so'm")}
+        ${kpi("O'rtacha chek", fmtShort(cur.avg), cur.avg, prev && prev.avg, "so'm")}
+        ${kpi('Konversiya', Math.round(cur.conv), cur.conv, prev && prev.conv, '%', Math.round(cur.conv))}
+        ${kpi('Yangi mijozlar', cur.newC, cur.newC, prev && prev.newC)}
       </div>
+      ${revenueChart(p)}
       <div class="grid-2">
         <div>
           <div class="group-title" style="margin-top:0">Bugungi va muddati o'tgan eslatmalar (${open.length})</div>
@@ -390,16 +544,100 @@
           <div class="card" style="padding:0">
             ${recent.length ? recent.map((c) => `
               <div class="mini">
-                <div>
+                <div class="who">${avatar(c.name)}<div>
                   <button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button>
                   <small>${esc(c.phone)} · ${esc(c.source)}</small>
-                </div>
+                </div></div>
                 <span class="status st-${c.status}">${STATUSES[c.status]}</span>
               </div>`).join('') : `<div class="empty">Hali mijoz yo'q.<br>"+ Yangi mijoz" tugmasini bosing.</div>`}
           </div>
         </div>
       </div>`;
   }
+  // ---------- Sotuv voronkasi (kanban): mijozni sudrab boshqa bosqichga o'tkazish ----------
+  function viewPipeline() {
+    const q = state.pf.q.trim().toLowerCase();
+    const qd = phoneDigits(state.pf.q);
+    const list = myCustomers().filter((c) => {
+      if (state.pf.op && c.operatorId !== state.pf.op) return false;
+      if (!q) return true;
+      return c.name.toLowerCase().includes(q) || (qd && phoneDigits(c.phone).includes(qd));
+    });
+    const today = todayISO();
+    const nextTask = (c) => myTasks().filter((t) => t.customerId === c.id && !t.done).sort((a, b) => a.date.localeCompare(b.date))[0];
+    const card = (c) => {
+      const t = nextTask(c);
+      const debt = debtOf(c.id);
+      return `<article class="kcard" draggable="true" data-kid="${c.id}" tabindex="0" aria-label="${esc(c.name)}">
+        <div class="kc-top">${avatar(c.name)}<div class="kc-name"><button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button><small>${esc(c.phone)}</small></div></div>
+        <div class="kc-meta">
+          <span class="chip">${esc(c.source)}</span>
+          ${+c.amount > 0 ? `<span class="chip ok">${fmtShort(c.amount)} so'm</span>` : ''}
+          ${debt > 0 ? `<span class="chip bad">Qarz ${fmtShort(debt)}</span>` : ''}
+          ${t ? `<span class="chip ${t.date < today ? 'bad' : t.date === today ? 'warn' : ''}" title="${esc(t.text)}">⏰ ${t.date === today ? 'Bugun' : fmtDate(t.date).slice(0, 5)}</span>` : ''}
+        </div>
+        ${isAdmin() ? `<div class="kc-op">${avatar(userName(c.operatorId), 'xs')}${esc(userName(c.operatorId))}</div>` : ''}
+        <select class="kc-move" data-change="status" data-id="${c.id}" aria-label="Bosqichni o'zgartirish">${statusSelectOptions(c.status, false)}</select>
+      </article>`;
+    };
+    return `
+      <div class="page-head">
+        <div><h1>Sotuv voronkasi</h1><div class="muted">Mijozni sichqoncha bilan boshqa bosqichga sudrab o'tkazing</div></div>
+        <button class="btn primary" data-act="add-customer">+ Yangi mijoz</button>
+      </div>
+      <div class="filters kfilters">
+        <input id="pf-q" type="search" placeholder="Ism yoki telefon bo'yicha qidirish..." value="${esc(state.pf.q)}">
+        ${isAdmin() ? `<select id="pf-op" aria-label="Operator">${operatorOptions(state.pf.op, true, false)}</select>` : ''}
+      </div>
+      <div class="kanban">
+        ${Object.entries(STATUSES).map(([k, v]) => {
+          const cs = list.filter((c) => c.status === k).sort(SORTERS.new);
+          const total = cs.reduce((a, c) => a + (+c.amount || 0), 0);
+          return `<section class="kcol st-${k}" data-kstatus="${k}" aria-label="${v}">
+            <header><span class="status st-${k}">${v}</span><b>${cs.length}</b>${k === 'sotib_oldi' && total ? `<small>${fmtShort(total)} so'm</small>` : ''}</header>
+            <div class="kcards">${cs.map(card).join('') || '<div class="kempty">Bo\'sh</div>'}</div>
+            ${k === 'yangi' ? '<button class="kadd" data-act="add-customer">+ Mijoz qo\'shish</button>' : ''}
+          </section>`;
+        }).join('')}
+      </div>`;
+  }
+  // Sudrab o'tkazish (HTML5 drag & drop). Biznes qoidalari: statusError()
+  let dragId = null;
+  document.addEventListener('dragstart', (e) => {
+    const c = e.target.closest && e.target.closest('.kcard');
+    if (!c) return;
+    dragId = c.dataset.kid;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragId);
+    c.classList.add('dragging');
+  });
+  document.addEventListener('dragend', (e) => {
+    const c = e.target.closest && e.target.closest('.kcard');
+    if (c) c.classList.remove('dragging');
+    document.querySelectorAll('.kcol.over').forEach((x) => x.classList.remove('over'));
+  });
+  document.addEventListener('dragover', (e) => {
+    const col = e.target.closest && e.target.closest('.kcol');
+    if (!col || !dragId) return;
+    e.preventDefault();
+    document.querySelectorAll('.kcol.over').forEach((x) => { if (x !== col) x.classList.remove('over'); });
+    col.classList.add('over');
+  });
+  document.addEventListener('drop', (e) => {
+    const col = e.target.closest && e.target.closest('.kcol');
+    if (!col || !dragId) return;
+    e.preventDefault();
+    const c = findCustomer(dragId);
+    dragId = null;
+    const to = col.dataset.kstatus;
+    if (!c || c.status === to) { renderMain(); return; }
+    const err = statusError(c, to);
+    if (err) { toast(err, 'error'); renderMain(); return; }
+    setStatus(c, to);
+    saveCustomers();
+    renderMain();
+    toast(`${c.name}: ${STATUSES[to]}`, 'ok');
+  });
   // ---------- Mijozlar ----------
   function statusSelectOptions(sel, withAll) {
     return (withAll ? `<option value="">Barcha holatlar</option>` : '') +
@@ -460,7 +698,7 @@
           <tbody>
             ${slice.map((c) => `
               <tr>
-                <td data-label="Mijoz"><button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button></td>
+                <td data-label="Mijoz"><div class="who">${avatar(c.name)}<button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button></div></td>
                 <td data-label="Telefon"><a href="tel:${esc(phoneDigits(c.phone))}">${esc(c.phone)}</a></td>
                 <td data-label="Manba">${esc(c.source)}</td>
                 <td data-label="Holat">
@@ -1455,6 +1693,7 @@
     if (act === 'upload-file') return uploadFile(id);
     if (act === 'del-file') return deleteFile(el.dataset.key, id);
     if (act === 'period-all') { state.period = 'all'; renderMain(); return; }
+    if (act === 'home-period') { state.homePeriod = el.dataset.p; renderMain(); return; }
     if (act === 'export') return exportCSV();
     if (act === 'import') return openModal(importForm());
     if (act === 'page') {
@@ -1498,6 +1737,7 @@
     if (t.id === 'f-status') { state.f.status = t.value; state.page = 1; renderList(); return; }
     if (t.id === 'f-source') { state.f.source = t.value; state.page = 1; renderList(); return; }
     if (t.id === 'f-operator') { state.f.operator = t.value; state.page = 1; renderList(); return; }
+    if (t.id === 'pf-op') { state.pf.op = t.value; renderMain(); return; }
     if (t.id === 'f-sort') { state.sort = t.value; state.page = 1; renderList(); return; }
     if (t.id === 'period') { state.period = t.value; renderMain(); return; }
     if (t.id === 'import-file') {
@@ -1524,8 +1764,9 @@
     if (kind === 'status') {
       const c = findCustomer(id);
       const stErr = statusError(c, t.value);
-      if (stErr) { alert(stErr); renderList(); return; }
-      setStatus(c, t.value); saveCustomers(); renderList();
+      const redraw = state.view === 'pipeline' ? renderMain : renderList;
+      if (stErr) { toast(stErr, 'error'); redraw(); return; }
+      setStatus(c, t.value); saveCustomers(); redraw();
     } else if (kind === 'operator') {
       const c = findCustomer(id);
       assignOperator(c, t.value); saveCustomers(); saveTasks(); renderList();
@@ -1538,7 +1779,24 @@
       renderApp(); // belgi (badge) va ro'yxatni yangilash
     }
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeModal();
+    // Yuqori paneldagi qidiruv: Enter → Mijozlar sahifasi shu so'z bilan
+    if (e.key === 'Enter' && e.target.id === 'g-search') {
+      state.f.q = e.target.value; state.page = 1; state.view = 'customers'; renderApp();
+      const f = $('#f-q'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+    }
+    // Voronka kartochkasi: Enter → mijoz tarixi
+    if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('kcard')) openModal(historyHtml(e.target.dataset.kid));
+  });
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'pf-q') {
+      state.pf.q = e.target.value;
+      const pos = e.target.selectionStart;
+      renderMain();
+      const f = $('#pf-q'); if (f) { f.focus(); f.setSelectionRange(pos, pos); }
+    }
+  });
   // ---------- Boshlash ----------
   if (!me()) { state.sessionId = null; }
   renderApp();
