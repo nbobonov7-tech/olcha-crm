@@ -749,3 +749,21 @@ img.pimg { object-fit: contain; background: #fff; padding: 2px; }
 .kcol > header { flex-wrap: wrap; row-gap: 2px; }
 .kcard { padding: 10px; }
 .kc-meta .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Olcha maskoti: kattaroq va darrov ko'zga tashlanadi */
+.sidebar .brand { gap: 12px; font-size: 21px; padding: 4px 8px 22px; }
+.sidebar .brand span { font-size: 19px; }
+.sidebar .mascot {
+  width: 58px; height: 58px; padding: 4px; border-radius: 18px;
+  background: radial-gradient(circle at 50% 55%, oklch(65% 0.2 20 / .22), transparent 70%);
+  filter: drop-shadow(0 6px 12px oklch(45% 0.2 20 / .45));
+  animation: bob 3.2s ease-in-out infinite;
+}
+.sidebar .mascot:hover { animation: wiggle .6s var(--ease); }
+.mascot.lg { width: 96px; height: 96px; }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .sidebar .mascot { animation: none; } }
+@media (max-width: 860px) {
+  .sidebar .brand { font-size: 16px; padding: 0 6px 0 2px; }
+  .sidebar .mascot { width: 36px; height: 36px; padding: 2px; }
+}
