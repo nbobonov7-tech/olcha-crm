@@ -36,10 +36,10 @@ flowchart LR
 
 | AWS xizmati | Vazifasi | Xavfsizlik va sozlamalar |
 |---|---|---|
-| **EC2** (t3.micro, eu-north-1) | nginx + Node.js ilova | Security Group: 80/443 hammaga, 22 faqat administrator IP sidan. IMDSv2 majburiy. Ilova faqat `127.0.0.1` da tinglaydi |
+| **EC2** (t3.micro, eu-north-1) | nginx + Node.js ilova | Security Group: 80/443 hammaga, 22 faqat administrator IP sidan. IMDSv2 majburiy. Disk (EBS) KMS bilan shifrlangan, yangi disklar ham avtomatik shifrlanadi. Ilova faqat `127.0.0.1` da tinglaydi |
 | **RDS PostgreSQL** (db.t4g.micro) | Barcha ma'lumotlar | Internetdan yopiq (faqat EC2 security group'idan), shifrlangan, SSL ulanish, kunlik avtomatik zaxira (Free Tier chegarasi: 1 kun) + muhim o'zgarishlardan oldin qo'lda snapshot, o'chirishdan himoya |
 | **S3** (`olcha-crm-files-2026`) | Mijoz hujjatlari | Ommaviy kirish to'liq bloklangan, AES-256 shifrlash, versiyalash (o'chirilgan hujjat 30 kun ichida tiklanadi). Kalit ishlatilmaydi: EC2 **IAM role** faqat shu bucket'ga Get/Put/Delete/List huquqiga ega |
-| **IAM** | `olcha-crm-ec2-role` | Eng kam huquq tamoyili (least privilege) |
+| **IAM** | `olcha-crm-ec2-role`, administrator foydalanuvchi | Server roli — eng kam huquq tamoyili (least privilege). Konsolda root emas, `olcha-admins` guruhidagi IAM foydalanuvchi ishlatiladi; kuchli parol siyosati |
 | **CloudWatch + SNS** | Monitoring | CPU > 70% ogohlantirishi; EC2 tizim tekshiruvi xato bersa, avtomatik tiklash + email |
 | **AWS Budgets** | Xarajat nazorati | Oyiga 10 USD: 80% sarflansa yoki prognoz oshsa email |
 | **CloudFront** | `crm.zavqi.uz` eski manzili | HTTPS (ACM sertifikati), yagona manba — EC2; asosiy manzilga yo'naltiradi |
@@ -134,7 +134,5 @@ sudo systemctl restart olcha-crm
 - Ma'lumotlar RDS da JSONB ko'rinishida saqlanadi (bitta jadval). Keyingi bosqich — har bir obyekt
   uchun alohida jadval (customers, orders, payments) va REST API.
 - Sessiyalar server xotirasida: server qayta ishga tushsa, foydalanuvchilar qayta kiradi.
-- EC2 ning hozirgi diski (EBS) shifrlanmagan. Hisobda "EBS encryption by default" yoqilgan, ya'ni yangi
-  disklar avtomatik shifrlanadi; hozirgi diskni shifrlangan nusxaga almashtirish rejalashtirilgan.
 
 Muallif: Gaybullayev Shohjahon
