@@ -1539,8 +1539,8 @@
   };
   // ---------- Mahsulot rasmi ----------
   let pendingPhoto = '';
-  // Rasmni kichraytirib (240px) saqlaymiz, shunda brauzer xotirasi tez to'lmaydi
-  function resizeImage(file, max = 240) {
+  // Rasmni kichraytirib (600px) saqlaymiz: kartada tiniq, hajmi kichik
+  function resizeImage(file, max = 600) {
     return new Promise((resolve) => {
       const fr = new FileReader();
       fr.onload = () => {
@@ -1550,8 +1550,11 @@
           const c = document.createElement('canvas');
           c.width = Math.round(img.width * k);
           c.height = Math.round(img.height * k);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          resolve(c.toDataURL('image/jpeg', 0.75));
+          const g = c.getContext('2d');
+          g.fillStyle = '#fff'; // shaffof PNG JPEG'da qora bo'lmasin
+          g.fillRect(0, 0, c.width, c.height);
+          g.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.82));
         };
         img.onerror = () => resolve('');
         img.src = fr.result;
@@ -1682,15 +1685,15 @@
     const p = prod(o.productId), c = findCustomer(o.customerId) || { id: '', name: '—', phone: '' };
     const paid = paidOf(o.id);
     return `<article class="kcard ocard" ${isAdmin() ? '' : 'draggable="true"'} data-oid="${o.id}">
-      ${p.image ? `<img class="oc-img" src="${p.image}" alt="${esc(p.name)}">` : ''}
+      <div class="oc-img">${p.image ? `<img src="${p.image}" alt="${esc(p.name)}" loading="lazy">` : icon('box')}</div>
       <div class="oc-head"><b>${esc(p.name)}</b>${payChip(o)}</div>
       <dl class="oc-dl">
         <dt>Mijoz</dt><dd><button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button></dd>
         <dt>Soni</dt><dd>${o.qty} ta</dd>
         <dt>Summa</dt><dd><b>${fmtMoney(sum(o))} so'm</b></dd>
-        ${paid ? `<dt>To'langan</dt><dd>${fmtMoney(paid)} so'm</dd>` : ''}
+        <dt>To'langan</dt><dd>${paid ? fmtMoney(paid) + " so'm" : '—'}</dd>
         ${isAdmin() ? `<dt>Operator</dt><dd>${esc(userName(c.operatorId))}</dd>` : ''}
-        ${o.at ? `<dt>Sana</dt><dd>${fmtDate(isoDate(new Date(o.at)))}</dd>` : ''}
+        <dt>Sana</dt><dd>${o.at ? fmtDate(isoDate(new Date(o.at))) : '—'}</dd>
       </dl>
       ${isAdmin() ? '' : `<div class="kc-move">${stSelect('orders', o, ORDER_ST)}</div>`}
     </article>`;

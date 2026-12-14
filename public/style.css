@@ -666,7 +666,16 @@ table.perms td:not(:first-child), table.perms th:not(:first-child) { text-align:
 .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 
 /* Buyurtma kartochkasi (kanban) */
-.oc-img { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); }
+.oc-img {
+  /* Hamma kartada bir xil "rasm oynasi": mahsulot qirqilmaydi, markazda turadi */
+  aspect-ratio: 4 / 3; width: 100%; display: grid; place-items: center; overflow: hidden;
+  padding: 12px; border-radius: 10px;
+  background: radial-gradient(120% 90% at 50% 40%, #fff 55%, oklch(95.5% 0.004 286));
+  border: 1px solid var(--line);
+}
+.oc-img img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; transition: transform .25s var(--ease); }
+.kcard:hover .oc-img img { transform: scale(1.04); }
+.oc-img .ic { width: 40px; height: 40px; color: oklch(72% 0.01 286); }
 .oc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .oc-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oc-dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 0; font-size: 13px; }
@@ -717,6 +726,7 @@ table.perms td:not(:first-child), table.perms th:not(:first-child) { text-align:
 }
 @media (max-width: 860px) {
   .inv-tools, .inv-tools input { width: 100%; }
-  .oc-img { height: 100px; }
 }
 div.kc-move { padding: 0 !important; }
+/* Mahsulot kichik rasmlari ham bir xil: qirqilmaydi, oq fonda */
+img.pimg { object-fit: contain; background: #fff; padding: 2px; }
