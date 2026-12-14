@@ -271,6 +271,7 @@
     wallet: '<rect x="3" y="6" width="18" height="14" rx="2.5"/><path d="M3 10h18M16 15h2"/>',
     check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16.5 9.5"/>',
     box: '<path d="m3 7.5 9-4.5 9 4.5v9L12 21l-9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
     kanban: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'
@@ -637,7 +638,8 @@
       const t = nextTask(c);
       const debt = debtOf(c.id);
       return `<article class="kcard" draggable="true" data-kid="${c.id}" tabindex="0" aria-label="${esc(c.name)}">
-        <div class="kc-top">${avatar(c.name)}<div class="kc-name"><button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button><small>${esc(c.phone)}</small></div></div>
+        <div class="kc-top">${avatar(c.name)}<div class="kc-name"><button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button><small>${esc(c.phone)}</small></div>
+          <button class="kc-edit" data-act="edit-customer" data-id="${c.id}" title="Tahrirlash" aria-label="${esc(c.name)}ni tahrirlash">${icon('edit')}</button></div>
         <div class="kc-meta">
           <span class="chip">${esc(c.source)}</span>
           ${dealValue(c) ? `<span class="chip ${c.status === 'sotib_oldi' ? 'ok' : ''}">${fmtShort(dealValue(c))} so'm</span>` : ''}
