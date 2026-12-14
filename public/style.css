@@ -435,3 +435,18 @@ table.perms td:not(:first-child), table.perms th:not(:first-child) { text-align:
   .nav-group { display: none; }
   .nav-l { gap: 6px; }
 }
+
+/* ---------- Maskot (olcha) ---------- */
+.brand::before, .login-card .logo::before { content: none; display: none; }
+.brand { gap: 8px; }
+.brand b { font-weight: 700; }
+.mascot { width: 34px; height: 34px; flex: none; overflow: visible; filter: drop-shadow(0 3px 6px oklch(45% 0.2 20 / .35)); }
+.mascot.lg { width: 64px; height: 64px; }
+.mascot .pupil { transition: transform .12s ease-out; }
+.mascot .eyes { transform-box: fill-box; transform-origin: center; animation: blink 6s infinite; }
+@keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+.mascot:hover { animation: wiggle .6s var(--ease); }
+@keyframes wiggle { 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
+.login-card .logo { flex-direction: column; align-items: flex-start; gap: 12px; font-size: 24px; }
+.login-card .logo em { font-style: normal; color: var(--muted); font-weight: 500; }
+@media (max-width: 860px) { .mascot { width: 28px; height: 28px; } .brand b { display: none; } }

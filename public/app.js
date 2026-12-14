@@ -227,7 +227,7 @@
     $('#app').innerHTML = `
       <div class="login-wrap">
         <form class="login-card" id="login-form">
-          <div class="logo">Olcha CRM</div>
+          <div class="logo">${mascot('lg')}<span>Olcha <em>CRM</em></span></div>
           <p>Hisobingizga kiring</p>
           <label for="l-login">Login</label>
           <input id="l-login" required autocapitalize="off" autocomplete="username" autofocus>
@@ -270,6 +270,45 @@
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'
   };
   const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
+  // ---------- Maskot: ko'zlari kursorni kuzatadigan olcha ----------
+  let mascotN = 0;
+  function mascot(size = '') {
+    const g = 'mg' + (++mascotN);
+    return `<svg class="mascot ${size}" viewBox="0 0 64 64" aria-hidden="true">
+      <defs><radialGradient id="${g}" cx="35%" cy="35%" r="70%">
+        <stop offset="0" stop-color="#ff6b7a"/><stop offset=".55" stop-color="#e0203a"/><stop offset="1" stop-color="#9c0f27"/>
+      </radialGradient></defs>
+      <path d="M33 24c0-9 3-15 9-20" fill="none" stroke="#3f8f3a" stroke-width="3" stroke-linecap="round"/>
+      <path d="M42 5c6-3 13-1 16 4-6 3-13 2-16-4z" fill="#4fb346"/>
+      <circle cx="32" cy="41" r="20" fill="url(#${g})"/>
+      <ellipse cx="23" cy="30" rx="5" ry="3" fill="#fff" opacity=".35" transform="rotate(-30 23 30)"/>
+      <g class="eyes">
+        <circle cx="25" cy="39" r="5.6" fill="#fff"/><circle cx="39" cy="39" r="5.6" fill="#fff"/>
+        <circle class="pupil" data-cx="25" data-cy="39" cx="25" cy="39" r="2.9" fill="#1d1a24"/>
+        <circle class="pupil" data-cx="39" data-cy="39" cx="39" cy="39" r="2.9" fill="#1d1a24"/>
+      </g>
+      <path d="M27 49q5 4 10 0" fill="none" stroke="#5a0715" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>`;
+  }
+  // Ko'z qorachiqlari kursor tomonga suriladi (harakatni kamaytirish sozlamasi yoqilgan bo'lsa — yo'q)
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    let mx = 0, my = 0, raf = 0;
+    const look = () => {
+      raf = 0;
+      document.querySelectorAll('.mascot').forEach((svg) => {
+        const r = svg.getBoundingClientRect();
+        if (!r.width) return;
+        const k = r.width / 64;
+        svg.querySelectorAll('.pupil').forEach((p) => {
+          const dx = mx - (r.left + p.dataset.cx * k), dy = my - (r.top + p.dataset.cy * k);
+          const d = Math.hypot(dx, dy) || 1;
+          const m = Math.min(2.6, d / 40); // ko'z ichida qoladi
+          p.setAttribute('transform', `translate(${((dx / d) * m).toFixed(2)} ${((dy / d) * m).toFixed(2)})`);
+        });
+      });
+    };
+    document.addEventListener('pointermove', (e) => { mx = e.clientX; my = e.clientY; if (!raf) raf = requestAnimationFrame(look); });
+  }
   // ---------- Asosiy qobiq ----------
   function renderApp() {
     const u = me();
@@ -284,7 +323,7 @@
     $('#app').innerHTML = `
       <div class="layout">
         <aside class="sidebar">
-          <div class="brand">Olcha <span>CRM</span></div>
+          <div class="brand">${mascot()}<b>Olcha</b> <span>CRM</span></div>
           <nav aria-label="Asosiy menyu">
             ${groups.map(([title, items]) => `
               ${title ? `<div class="nav-group">${title}</div>` : ''}
