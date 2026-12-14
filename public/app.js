@@ -197,6 +197,8 @@
     $('#modal-root').innerHTML = `<div class="overlay" data-act="overlay"><div class="modal">${html}</div></div>`;
     const first = $('#modal-root input, #modal-root textarea, #modal-root select');
     if (first) first.focus();
+    const fb = $('#files-box');
+    if (fb) loadFiles(fb.dataset.id);
   }
   function closeModal() { $('#modal-root').innerHTML = ''; }
   // ---------- Login ----------
@@ -522,6 +524,48 @@
     saveCustomers(); saveTasks();
     renderApp();
   }
+  // ---------- Hujjatlar (Amazon S3) ----------
+  const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+  async function loadFiles(cid) {
+    const box = $('#files-list');
+    if (!box) return;
+    try {
+      const r = await fetch('/api/files?customer=' + encodeURIComponent(cid));
+      if (!r.ok) throw new Error('x');
+      const list = await r.json();
+      box.innerHTML = list.length ? list.map((f) => `
+        <div class="file-row">
+          <a href="/api/files/download?key=${encodeURIComponent(f.key)}">${esc(f.name)}</a>
+          <small>${fmtSize(f.size)}</small>
+          <button type="button" class="btn small danger" data-act="del-file" data-id="${esc(cid)}" data-key="${esc(f.key)}">✕</button>
+        </div>`).join('') : "Hujjat yo'q";
+    } catch (e) { box.textContent = "Hujjatlar serveridan yuklab bo'lmadi"; }
+  }
+  async function uploadFile(cid) {
+    const inp = $('#file-input');
+    const f = inp && inp.files[0];
+    if (!f) return alert('Avval fayl tanlang');
+    if (f.size > 10 * 1024 * 1024) return alert('Fayl 10 MB dan oshmasligi kerak');
+    try {
+      const r = await fetch('/api/files?customer=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(f.name), {
+        method: 'POST',
+        headers: { 'Content-Type': f.type || 'application/octet-stream' },
+        body: f
+      });
+      if (!r.ok) throw new Error('x');
+    } catch (e) { return alert("Yuklab bo'lmadi (fayl turi yoki hajmi mos emas, yoki server xatosi)"); }
+    const c = findCustomer(cid);
+    if (c) { addHistory(c, 'note', 'Hujjat yuklandi: ' + f.name); saveCustomers(); }
+    openModal(historyHtml(cid));
+  }
+  async function deleteFile(key, cid) {
+    if (!confirm("Hujjatni o'chirasizmi?")) return;
+    try {
+      const r = await fetch('/api/files?key=' + encodeURIComponent(key), { method: 'DELETE' });
+      if (!r.ok) throw new Error('x');
+    } catch (e) { return alert("O'chirib bo'lmadi"); }
+    loadFiles(cid);
+  }
   // ---------- Mijoz tarixi ----------
   function historyHtml(id) {
     const c = findCustomer(id);
@@ -537,6 +581,14 @@
         ${debtOf(c.id) > 0 ? `<span class="amt debt" style="display:inline">Qarz: ${fmtMoney(debtOf(c.id))} so'm</span>` : ''}
       </div>
       ${ordersBlock(c.id)}
+      <div class="card" id="files-box" data-id="${c.id}" style="margin:12px 0">
+        <h2>Hujjatlar</h2>
+        <div id="files-list" class="muted">Yuklanmoqda...</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <input type="file" id="file-input" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.txt">
+          <button type="button" class="btn small" data-act="upload-file" data-id="${c.id}">⬆ Hujjat yuklash</button>
+        </div>
+      </div>
       <form id="note-form" data-id="${c.id}">
         <label>Yangi izoh / qo'ng'iroq natijasi</label>
         <textarea id="n-text" required placeholder="Masalan: Telefon ko'tarmadi, kechqurun qayta qo'ng'iroq qilaman"></textarea>
@@ -1291,6 +1343,8 @@
     if (act === 'edit-customer') return openModal(customerForm(findCustomer(id)));
     if (act === 'del-customer') return deleteCustomer(id);
     if (act === 'history') return openModal(historyHtml(id));
+    if (act === 'upload-file') return uploadFile(id);
+    if (act === 'del-file') return deleteFile(el.dataset.key, id);
     if (act === 'export') return exportCSV();
     if (act === 'import') return openModal(importForm());
     if (act === 'page') {

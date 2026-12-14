@@ -382,3 +382,10 @@ td select { min-height: 30px; padding: 3px 28px 3px 8px; font-size: 13px; width:
   .filters { grid-template-columns: 1.6fr repeat(4, 1fr); }
   .filters input[type=search] { grid-column: auto; }
 }
+
+/* ---------- Mijoz hujjatlari (S3) ---------- */
+.file-row { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.file-row:last-child { border-bottom: 0; }
+.file-row a { flex: 1; min-width: 0; color: var(--text); font-weight: 500; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row a:hover { color: var(--primary); }
+.file-row small { color: var(--muted); font-variant-numeric: tabular-nums; }
