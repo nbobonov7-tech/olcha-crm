@@ -246,6 +246,9 @@ input[type=file] { padding: 7px 10px; font-size: 13px; }
 .amt.debt { color: var(--danger); }
 .tl-order::before { background: #3b82f6; }
 
+.file-row{display:flex;gap:10px;align-items:center;padding:4px 0}
+.file-row small{opacity:.7}
+
 /* ---------- Ekranga moslash (dizayn tuzatish) ---------- */
 html, body { font-size: clamp(13px, 0.35vw + 11px, 16px); }
 h1 { font-size: clamp(20px, 1.2vw + 14px, 28px); }
@@ -299,3 +302,42 @@ td:nth-child(7) { white-space: nowrap; }
   td .actions { gap: 4px; }
   td .actions .btn.small { padding: 4px 6px; font-size: 11.5px; }
 }
+
+/* ---------- Select strelkasini chetdan ichkariga surish (5) ---------- */
+select, td select, .filters select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1l5 5 5-5' fill='none' stroke='%236e6784' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 12px 8px;
+}
+td select { padding-right: 28px; background-position: right 9px center; }
+
+/* ---------- Fayl tanlash tugmasi (6) ---------- */
+input[type="file"] {
+  font-family: inherit;
+  font-size: 14px;
+  color: #6e6784;
+  background: #fff;
+  border: 1.5px dashed #cfc8e8;
+  border-radius: 12px;
+  padding: 8px;
+  max-width: 100%;
+  cursor: pointer;
+}
+input[type="file"]::file-selector-button {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  background: #6d3fd8;
+  border: none;
+  border-radius: 10px;
+  padding: 9px 16px;
+  margin-right: 12px;
+  cursor: pointer;
+  transition: background .2s;
+}
+input[type="file"]::file-selector-button:hover { background: #5a2fc0; }
