@@ -572,7 +572,7 @@
         <div class="kc-top">${avatar(c.name)}<div class="kc-name"><button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button><small>${esc(c.phone)}</small></div></div>
         <div class="kc-meta">
           <span class="chip">${esc(c.source)}</span>
-          ${+c.amount > 0 ? `<span class="chip ok">${fmtShort(c.amount)} so'm</span>` : ''}
+          ${c.status === 'sotib_oldi' && +c.amount > 0 ? `<span class="chip ok">${fmtShort(c.amount)} so'm</span>` : ''}
           ${debt > 0 ? `<span class="chip bad">Qarz ${fmtShort(debt)}</span>` : ''}
           ${t ? `<span class="chip ${t.date < today ? 'bad' : t.date === today ? 'warn' : ''}" title="${esc(t.text)}">⏰ ${t.date === today ? 'Bugun' : fmtDate(t.date).slice(0, 5)}</span>` : ''}
         </div>
@@ -704,7 +704,7 @@
                 <td data-label="Holat">
                   <div>
                     <select data-change="status" data-id="${c.id}">${statusSelectOptions(c.status, false)}</select>
-                    ${+c.amount > 0 ? `<span class="amt">${fmtMoney(c.amount)} so'm</span>` : ''}
+                    ${c.status === 'sotib_oldi' && +c.amount > 0 ? `<span class="amt">${fmtMoney(c.amount)} so'm</span>` : ''}
                     ${debtOf(c.id) > 0 ? `<span class="amt debt">Qarz: ${fmtMoney(debtOf(c.id))} so'm</span>` : ''}
                   </div>
                 </td>
@@ -834,6 +834,7 @@
       const r = await fetch('/api/files?customer=' + encodeURIComponent(cid));
       if (!r.ok) throw new Error('x');
       const list = await r.json();
+      box.dataset.names = JSON.stringify(list.map((f) => f.name));
       box.innerHTML = list.length ? list.map((f) => `
         <div class="file-row">
           <a href="/api/files/download?key=${encodeURIComponent(f.key)}">📄 ${esc(f.name)}</a>
@@ -847,6 +848,12 @@
     const f = inp && inp.files[0];
     if (!f) return alert('Avval fayl tanlang');
     if (f.size > 10 * 1024 * 1024) return alert('Fayl 10 MB dan oshmasligi kerak');
+    const btn = $('[data-act="upload-file"]');
+    if (btn && btn.disabled) return; // yuklanayotgan paytda qayta bosish
+    let names = [];
+    try { names = JSON.parse(($('#files-list') || {}).dataset?.names || '[]'); } catch (e) { /* bo'sh */ }
+    if (names.includes(f.name) && !confirm(`"${f.name}" nomli hujjat allaqachon yuklangan. Yana yuklaysizmi?`)) return;
+    if (btn) { btn.disabled = true; btn.textContent = 'Yuklanmoqda...'; }
     try {
       const r = await fetch('/api/files?customer=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(f.name), {
         method: 'POST',
@@ -854,7 +861,11 @@
         body: f
       });
       if (!r.ok) throw new Error('x');
-    } catch (e) { return alert("Yuklab bo'lmadi (fayl turi yoki hajmi mos emas, yoki server xatosi)"); }
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = '⬆ Hujjat yuklash'; }
+      return alert("Yuklab bo'lmadi (fayl turi yoki hajmi mos emas, yoki server xatosi)");
+    }
+    toast('Hujjat yuklandi: ' + f.name, 'ok');
     const c = findCustomer(cid);
     if (c) { addHistory(c, 'note', 'Hujjat yuklandi: ' + f.name); saveCustomers(); }
     openModal(historyHtml(cid));
@@ -878,7 +889,7 @@
         <span>· ${esc(c.source)}</span>
         <span class="status st-${c.status}">${STATUSES[c.status]}</span>
         <span>· ${esc(userName(c.operatorId))}</span>
-        ${+c.amount > 0 ? `<span class="amt" style="display:inline">${fmtMoney(c.amount)} so'm</span>` : ''}
+        ${c.status === 'sotib_oldi' && +c.amount > 0 ? `<span class="amt" style="display:inline">${fmtMoney(c.amount)} so'm</span>` : ''}
         ${debtOf(c.id) > 0 ? `<span class="amt debt" style="display:inline">Qarz: ${fmtMoney(debtOf(c.id))} so'm</span>` : ''}
       </div>
       ${ordersBlock(c.id)}
@@ -1611,6 +1622,8 @@
       const p = X.products.find((x) => x.id === o.productId);
       if (!c || c.operatorId !== me().id || !p) return alert("Mijoz yoki mahsulot noto'g'ri.");
       if (!(o.qty >= 1)) return alert("Soni kamida 1 bo'lishi kerak.");
+      const same = X.orders.find((x) => x.customerId === c.id && x.productId === p.id && x.status !== 'Rad etildi');
+      if (same && !confirm(`${c.name} uchun "${p.name}" buyurtmasi allaqachon bor (${same.status}). Takror emasmi? Yana qo'shilsinmi?`)) return;
       o.price = p.price; // narx buyurtma paytida qotiriladi
       o.at = new Date().toISOString();
       addHistory(c, 'order', `Buyurtma: ${p.name} × ${o.qty} (${fmtMoney(p.price * o.qty)} so'm)`);
