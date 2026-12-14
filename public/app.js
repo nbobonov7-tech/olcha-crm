@@ -13,7 +13,7 @@
     rad_etdi: 'Rad etdi'
   };
   const SOURCES = ['Instagram', 'Telegram', 'Sayt'];
-  const ROLES = { admin: 'Admin (menejer)', operator: 'Operator' };
+  const ROLES = { admin: 'Admin', operator: 'Operator' };
   const PAGE_SIZE = 15;
   // ---------- Yordamchi funksiyalar ----------
   const $ = (s, r = document) => r.querySelector(s);
@@ -88,9 +88,14 @@
   };
   if (!state.users) {
     state.users = [
-      { id: uid(), name: 'Menejer', login: 'admin', password: 'admin123', role: 'admin' },
+      { id: uid(), name: 'Admin', login: 'admin', password: 'admin123', role: 'admin' },
       { id: uid(), name: 'Operator 1', login: 'operator1', password: 'oper123', role: 'operator' }
     ];
+    save('crm_users', state.users);
+  }
+  // Eski boshlang'ich admin ismi "Menejer" → "Admin"
+  if (state.users.some((u) => u.role === 'admin' && u.name === 'Menejer')) {
+    state.users.forEach((u) => { if (u.role === 'admin' && u.name === 'Menejer') u.name = 'Admin'; });
     save('crm_users', state.users);
   }
   // Eski versiyadagi ma'lumotlarga yangi maydonlarni qo'shish
@@ -169,6 +174,17 @@
     if (c.status === newStatus) return;
     addHistory(c, 'status', `Holat: ${STATUSES[c.status]} → ${STATUSES[newStatus]}`);
     c.status = newStatus;
+  }
+  // "Sotib oldi" holatini faqat yetkazilgan buyurtma qo'yadi (qo'lda emas)
+  function statusError(c, newStatus) {
+    const delivered = c ? X.orders.some((o) => o.customerId === c.id && o.status === 'Yetkazildi') : false;
+    if (newStatus === 'sotib_oldi' && !delivered && (!c || c.status !== 'sotib_oldi')) {
+      return "\"Sotib oldi\" holati buyurtma \"Yetkazildi\" bo'lganda avtomatik qo'yiladi. Avval buyurtma qo'shing.";
+    }
+    if (delivered && newStatus !== 'sotib_oldi') {
+      return "Bu mijozda yetkazilgan buyurtma bor, holatni o'zgartirib bo'lmaydi.";
+    }
+    return '';
   }
   function assignOperator(c, newId) {
     if (c.operatorId === newId) return;
@@ -400,7 +416,7 @@
                   <div class="actions">
                     <button class="btn small" data-act="history" data-id="${c.id}">📋 Tarix</button>
                     <button class="btn small" data-act="add-task" data-id="${c.id}">⏰ Eslatma</button>
-                    <button class="btn small" data-act="add-order" data-id="${c.id}">🛒 Buyurtma</button>
+                    ${admin ? '' : `<button class="btn small" data-act="add-order" data-id="${c.id}">🛒 Buyurtma</button>`}
                     <button class="btn small" data-act="edit-customer" data-id="${c.id}">Tahrirlash</button>
                     ${admin ? `<button class="btn small danger" data-act="del-customer" data-id="${c.id}">O'chirish</button>` : ''}
                   </div>
@@ -439,8 +455,7 @@
               ? operatorOptions(edit ? c.operatorId : 'auto', false, !edit)
               : '<option>Avval operator qo\'shing</option>'}
           </select>` : ''}
-        <label>Sotuv summasi (so'm, ixtiyoriy)</label>
-        <input id="c-amount" type="number" min="0" step="1000" placeholder="0" value="${edit && +c.amount > 0 ? esc(c.amount) : ''}">
+        <p class="muted" style="margin:6px 0 0">"Sotib oldi" holati va sotuv summasi buyurtma "Yetkazildi" bo'lganda avtomatik qo'yiladi.</p>
         <label>Izoh</label>
         <textarea id="c-note">${edit ? esc(c.note) : ''}</textarea>
         <div class="error" id="c-err"></div>
@@ -470,10 +485,11 @@
     const data = {
       name, phone,
       source: $('#c-source').value,
-      note: $('#c-note').value.trim(),
-      amount: Math.max(0, parseInt($('#c-amount').value, 10) || 0)
+      note: $('#c-note').value.trim()
     };
     const status = $('#c-status').value;
+    const stErr = statusError(id ? findCustomer(id) : null, status);
+    if (stErr) { err.textContent = stErr; return; }
     if (id) {
       const c = findCustomer(id);
       Object.assign(c, data);
@@ -481,7 +497,7 @@
       if (isAdmin()) assignOperator(c, operatorId);
     } else {
       const c = {
-        id: uid(), ...data, status,
+        id: uid(), ...data, status, amount: 0,
         operatorId: isAdmin() ? operatorId : me().id,
         createdAt: new Date().toISOString(),
         history: []
@@ -498,6 +514,11 @@
     if (!c || !confirm(`"${c.name}" mijozini o'chirasizmi? Uning eslatmalari va tarixi ham o'chadi.`)) return;
     state.customers = state.customers.filter((x) => x.id !== id);
     state.tasks = state.tasks.filter((t) => t.customerId !== id);
+    // Mijozning buyurtmalari va to'lovlari ham o'chadi (yetim yozuvlar qolmasin)
+    const oids = new Set(X.orders.filter((o) => o.customerId === id).map((o) => o.id));
+    X.orders = X.orders.filter((o) => !oids.has(o.id));
+    X.payments = X.payments.filter((p) => !oids.has(p.orderId));
+    save('crm_extra', X);
     saveCustomers(); saveTasks();
     renderApp();
   }
@@ -968,7 +989,6 @@
   // ---------- YANGI BO'LIMLAR: Sotuvlar, Mahsulotlar, Buyurtmalar, To'lovlar, Xodimlar ----------
   const X = load('crm_extra', { products: [], orders: [], payments: [] }); // yangi ma'lumotlar ombori
   const ORDER_ST = ['Yangi', 'Yetkazilmoqda', 'Yetkazildi', 'Rad etildi'];
-  const PAY_ST = ["To'langan", 'Qarz'];
   const opt = (list, sel) => list.map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
   const prod = (id) => X.products.find((p) => p.id === id) || { name: '—', price: 0 };
   const cust = (id) => (findCustomer(id) || { name: '—' }).name;
@@ -976,12 +996,16 @@
   const orderName = (id) => { const o = X.orders.find((x) => x.id === id); return o ? `${cust(o.customerId)} — ${prod(o.productId).name}` : '—'; };
   const stSelect = (t, r, list) => `<select data-q="st" data-t="${t}" data-id="${r.id}">${opt(list.map((s) => [s, s]), r.status)}</select>`;
   // Hamma sahifa shu bitta funksiya bilan chiziladi: sarlavha + (forma) + jadval
-  const page = (title, form, head, rows, t, top = '') => `
+  // O'chirish tugmasi faqat adminga ko'rinadi (operator buyurtma/to'lovni o'chirib "yashira" olmasin)
+  const page = (title, form, head, rows, t, top = '') => {
+    const del = t && isAdmin();
+    return `
     <div class="page-head"><h1>${title}</h1></div>${top}
     ${form ? `<form class="card" data-q="add" data-t="${t}" style="display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${form}<button class="btn primary">+ Qo'shish</button></form>` : ''}
-    <div class="table-wrap"><table class="responsive"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}${t ? '<th></th>' : ''}</tr></thead><tbody>
-    ${rows.length ? rows.map((r) => `<tr>${r.cells.map((c, i) => `<td data-label="${head[i]}">${c}</td>`).join('')}${t ? `<td><button class="btn small danger" data-q="del" data-t="${t}" data-id="${r.id}">✕</button></td>` : ''}</tr>`).join('') : '<tr><td colspan="9" class="empty">Hozircha bo\'sh</td></tr>'}
+    <div class="table-wrap"><table class="responsive"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}${del ? '<th></th>' : ''}</tr></thead><tbody>
+    ${rows.length ? rows.map((r) => `<tr>${r.cells.map((c, i) => `<td data-label="${head[i]}">${c}</td>`).join('')}${del ? `<td><button class="btn small danger" data-q="del" data-t="${t}" data-id="${r.id}">✕</button></td>` : ''}</tr>`).join('') : '<tr><td colspan="9" class="empty">Hozircha bo\'sh</td></tr>'}
     </tbody></table></div>`;
+  };
   const stat = (t, v) => `<div class="stat"><small>${t}</small><b>${v}</b></div>`;
   // Taklif qilinadigan mahsulotlar (o'zingiznikini yozing)
   const SUGGEST = [
@@ -1037,17 +1061,33 @@
     });
   });
   // ---------- Mijoz bo'yicha buyurtma va qarz ----------
-  // Qarz = mijozning buyurtmalaridagi "Qarz" holatidagi to'lovlar yig'indisi
-  const debtOf = (cid) => X.payments
-    .filter((p) => p.status === 'Qarz' && (X.orders.find((o) => o.id === p.orderId) || {}).customerId === cid)
-    .reduce((a, p) => a + p.amount, 0);
-  // Buyurtma "Yetkazildi" bo'lsa: mijoz "Sotib oldi" bo'ladi, summa yetkazilgan buyurtmalardan hisoblanadi
+  // Foydalanuvchi ko'radigan buyurtma va to'lovlar (operator — faqat o'z mijozlariniki)
+  function myOrders() {
+    const ids = new Set(myCustomers().map((c) => c.id));
+    return X.orders.filter((o) => ids.has(o.customerId));
+  }
+  // Eski versiyadagi "Qarz" holatli to'lov yozuvlari pul emas, ular hisobga olinmaydi
+  const isPaid = (p) => p.status !== 'Qarz';
+  function myPayments() {
+    const ids = new Set(myOrders().map((o) => o.id));
+    return X.payments.filter((p) => isPaid(p) && ids.has(p.orderId));
+  }
+  // To'langan = buyurtmaga kiritilgan to'lovlar; Qoldiq = buyurtma summasi − to'langan
+  const paidOf = (oid) => X.payments.filter((p) => p.orderId === oid && isPaid(p)).reduce((a, p) => a + p.amount, 0);
+  const dueOf = (o) => (o.status === 'Rad etildi' ? 0 : Math.max(0, sum(o) - paidOf(o.id)));
+  // Qarz = mijozga yetkazib berilgan, lekin to'lanmagan summa
+  const debtOf = (cid) => X.orders
+    .filter((o) => o.customerId === cid && o.status === 'Yetkazildi')
+    .reduce((a, o) => a + dueOf(o), 0);
+  // Mijoz holati va summasi buyurtmalardan hisoblanadi (yagona manba):
+  // yetkazilgan buyurtma bor → "Sotib oldi"; hammasi bekor bo'lsa → "Qiziqdi"ga qaytadi
   function syncCustomer(id) {
     const c = findCustomer(id);
+    if (!c) return;
     const done = X.orders.filter((o) => o.customerId === id && o.status === 'Yetkazildi');
-    if (!c || !done.length) return;
-    if (c.status !== 'sotib_oldi') setStatus(c, 'sotib_oldi');
     c.amount = done.reduce((a, o) => a + sum(o), 0);
+    if (done.length) setStatus(c, 'sotib_oldi');
+    else if (c.status === 'sotib_oldi') setStatus(c, 'qiziqdi');
     saveCustomers();
   }
   function ordersBlock(id) {
@@ -1060,6 +1100,8 @@
   }
   function orderForm(cid) {
     const c = findCustomer(cid);
+    if (isAdmin()) return `<p class="muted">Admin sotuv qilmaydi — buyurtmani operator kiritadi.</p>
+      <div class="modal-actions"><button type="button" class="btn" data-act="close">Yopish</button></div>`;
     if (!X.products.length) {
       return `<h2>Buyurtma: ${esc(c.name)}</h2>
         <p class="muted">Avval "Mahsulotlar" bo'limiga mahsulot qo'shing.</p>
@@ -1084,7 +1126,7 @@
     const c = findCustomer(cid);
     const p = X.products.find((x) => x.id === $('#o-prod').value);
     const qty = Math.max(1, parseInt($('#o-qty').value, 10) || 1);
-    if (!c || !p) return;
+    if (!c || !p || isAdmin() || c.operatorId !== me().id) return;
     X.orders.push({ id: uid(), customerId: cid, productId: p.id, qty, status: 'Yangi', price: p.price });
     addHistory(c, 'order', `Buyurtma: ${p.name} × ${qty} (${fmtMoney(p.price * qty)} so'm)`);
     saveCustomers();
@@ -1101,40 +1143,53 @@
   const PAGES = {
     // Sotuvlar: faqat "Yetkazildi" buyurtmalar (o'zi hisoblanadi, saqlanmaydi)
     sales: () => {
-      const d = X.orders.filter((o) => o.status === 'Yetkazildi');
-      return page('Sotuvlar', '', ['Mijoz', 'Mahsulot', 'Soni', 'Summa'],
-        d.map((o) => ({ cells: [esc(cust(o.customerId)), thumb(prod(o.productId), true) + esc(prod(o.productId).name), o.qty, fmtMoney(sum(o))] })), '',
+      const d = myOrders().filter((o) => o.status === 'Yetkazildi');
+      return page('Sotuvlar', '', ['Mijoz', 'Mahsulot', 'Soni', 'Summa', 'Qoldiq (qarz)'],
+        d.map((o) => ({ cells: [esc(cust(o.customerId)), thumb(prod(o.productId), true) + esc(prod(o.productId).name), o.qty, fmtMoney(sum(o)), fmtMoney(dueOf(o))] })), '',
         `<div class="stats">${stat('Sotuvlar soni', d.length)}${stat("Jami summa (so'm)", fmtMoney(d.reduce((s, o) => s + sum(o), 0)))}</div>`);
     },
-    // Mahsulotlar: nima sotiladi
+    // Mahsulotlar: katalogni faqat admin boshqaradi, operator faqat ko'radi
     products: () => page('Mahsulotlar',
-      `<input name="name" list="product-suggest" autocomplete="off" placeholder="Mahsulot nomi (yozing, taklif chiqadi)" required>
+      isAdmin() ? `<input name="name" list="product-suggest" autocomplete="off" placeholder="Mahsulot nomi (yozing, taklif chiqadi)" required>
        <datalist id="product-suggest">${suggestOptions()}</datalist>
-       <input name="price" type="number" min="0" placeholder="Narxi (so'm)" required>
+       <input name="price" type="number" min="1" placeholder="Narxi (so'm)" required>
        <input id="p-photo" type="file" accept="image/*">
-       <img id="p-prev" class="pimg" alt="" style="display:none">`,
-      ['Rasm', 'Nomi', "Narxi (so'm)"], X.products.map((p) => ({ id: p.id, cells: [thumb(p), esc(p.name), fmtMoney(p.price)] })), 'products'),
-    // Buyurtmalar: yangi / yetkazilmoqda / yetkazildi / rad etildi
-    orders: () => page('Buyurtmalar',
-      `<select name="customerId" required>${opt(myCustomers().map((c) => [c.id, c.name]))}</select>
-       <select name="productId" required>${opt(X.products.map((p) => [p.id, p.name]))}</select>
-       <input name="qty" type="number" min="1" value="1" required><select name="status">${opt(ORDER_ST.map((s) => [s, s]))}</select>`,
-      ['Mijoz', 'Mahsulot', 'Soni', 'Summa', 'Holat'],
-      X.orders.map((o) => ({ id: o.id, cells: [esc(cust(o.customerId)), thumb(prod(o.productId), true) + esc(prod(o.productId).name), o.qty, fmtMoney(sum(o)), stSelect('orders', o, ORDER_ST)] })), 'orders',
-      X.products.length ? '' : `<p class="muted">Avval "Mahsulotlar" bo'limiga mahsulot qo'shing.</p>`),
-    // To'lovlar: to'langan / qarz
-    payments: () => {
-      const tot = (s) => fmtMoney(X.payments.filter((p) => p.status === s).reduce((a, p) => a + p.amount, 0));
-      return page("To'lovlar",
-        `<select name="orderId" required>${opt(X.orders.map((o) => [o.id, orderName(o.id)]))}</select>
-         <input name="amount" type="number" min="0" placeholder="Summa (so'm)" required><select name="status">${opt(PAY_ST.map((s) => [s, s]))}</select>`,
-        ['Buyurtma', 'Summa', 'Holat'],
-        X.payments.map((p) => ({ id: p.id, cells: [esc(orderName(p.orderId)), fmtMoney(p.amount), stSelect('payments', p, PAY_ST)] })), 'payments',
-        `<div class="stats">${stat("To'langan (so'm)", tot("To'langan"))}${stat("Qarz (so'm)", tot('Qarz'))}</div>${debtorsBlock()}`);
+       <img id="p-prev" class="pimg" alt="" style="display:none">` : '',
+      ['Rasm', 'Nomi', "Narxi (so'm)"], X.products.map((p) => ({ id: p.id, cells: [thumb(p), esc(p.name), fmtMoney(p.price)] })), 'products',
+      isAdmin() ? '' : `<p class="muted">Mahsulotlar ro'yxatini faqat admin o'zgartiradi.</p>`),
+    // Buyurtmalar: operator kiritadi va holatini yuritadi, admin faqat ko'radi
+    orders: () => {
+      const custs = myCustomers();
+      let form = '', note = '';
+      if (isAdmin()) note = `<p class="muted">Admin sotuv qilmaydi — buyurtmalarni operatorlar kiritadi. Bu yerda faqat nazorat.</p>`;
+      else if (!X.products.length) note = `<p class="muted">Hozircha mahsulot yo'q. Adminga mahsulot qo'shishni ayting.</p>`;
+      else if (!custs.length) note = `<p class="muted">Avval mijoz qo'shing.</p>`;
+      else form = `<select name="customerId" required>${opt(custs.map((c) => [c.id, c.name]))}</select>
+       <select name="productId" required>${opt(X.products.map((p) => [p.id, `${p.name} — ${fmtMoney(p.price)}`]))}</select>
+       <input name="qty" type="number" min="1" value="1" required><select name="status">${opt(ORDER_ST.map((s) => [s, s]))}</select>`;
+      return page('Buyurtmalar', form,
+        ['Mijoz', 'Mahsulot', 'Soni', 'Summa', "To'langan", 'Holat'],
+        myOrders().map((o) => ({ id: o.id, cells: [esc(cust(o.customerId)), thumb(prod(o.productId), true) + esc(prod(o.productId).name), o.qty, fmtMoney(sum(o)), fmtMoney(paidOf(o.id)),
+          isAdmin() ? esc(o.status) : stSelect('orders', o, ORDER_ST)] })), 'orders', note);
     },
-    // Xodimlar: foydalanuvchilar ro'yxati (faqat ko'rish; qo'shish "Sozlamalar"da)
-    staff: () => page('Xodimlar', '', ['Ism', 'Login', 'Rol', 'Mijozlar'],
-      state.users.map((u) => ({ cells: [esc(u.name), esc(u.login), ROLES[u.role], state.customers.filter((c) => c.operatorId === u.id).length] })), '')
+    // To'lovlar: faqat haqiqatda olingan pul yoziladi; qarz buyurtmalardan o'zi hisoblanadi
+    payments: () => {
+      const pays = myPayments();
+      const open = myOrders().filter((o) => dueOf(o) > 0);
+      const debt = myCustomers().reduce((a, c) => a + debtOf(c.id), 0);
+      let form = '', note = '';
+      if (isAdmin()) note = `<p class="muted">To'lovlarni operatorlar kiritadi. Admin faqat nazorat qiladi.</p>`;
+      else if (!open.length) note = `<p class="muted">To'lanmagan buyurtma yo'q.</p>`;
+      else form = `<select name="orderId" required>${opt(open.map((o) => [o.id, `${orderName(o.id)} (qoldiq: ${fmtMoney(dueOf(o))})`]))}</select>
+         <input name="amount" type="number" min="1" placeholder="Summa (so'm)" required>`;
+      return page("To'lovlar", form,
+        ['Buyurtma', "Summa (so'm)", 'Sana'],
+        pays.map((p) => ({ id: p.id, cells: [esc(orderName(p.orderId)), fmtMoney(p.amount), p.at ? fmtDateTime(p.at) : '—'] })), 'payments',
+        `${note}<div class="stats">${stat("To'langan (so'm)", fmtMoney(pays.reduce((a, p) => a + p.amount, 0)))}${stat("Qarz (so'm)", fmtMoney(debt))}</div>${debtorsBlock()}`);
+    },
+    // Xodimlar: foydalanuvchilar ro'yxati (faqat admin; qo'shish "Sozlamalar"da)
+    staff: () => (isAdmin() ? page('Xodimlar', '', ['Ism', 'Login', 'Rol', 'Mijozlar'],
+      state.users.map((u) => ({ cells: [esc(u.name), esc(u.login), ROLES[u.role], state.customers.filter((c) => c.operatorId === u.id).length] })), '') : '')
   };
   // Qo'shish / o'chirish / holatni o'zgartirish (hamma yangi sahifalar uchun umumiy)
   const saveX = () => { save('crm_extra', X); renderMain(); };
@@ -1142,26 +1197,74 @@
     const f = e.target;
     if (f.dataset.q !== 'add') return;
     e.preventDefault();
+    const t = f.dataset.t;
     const o = Object.fromEntries(new FormData(f));
     ['price', 'qty', 'amount'].forEach((k) => { if (k in o) o[k] = +o[k]; });
-    if (f.dataset.t === 'products') { o.image = pendingPhoto; pendingPhoto = ''; }
-    if (f.dataset.t === 'orders') o.price = prod(o.productId).price;
-    X[f.dataset.t].push({ id: uid(), ...o });
-    if (f.dataset.t === 'orders' && o.status === 'Yetkazildi') syncCustomer(o.customerId);
+    if (t === 'products') {
+      if (!isAdmin()) return alert("Mahsulotni faqat admin qo'sha oladi.");
+      o.name = String(o.name || '').trim();
+      if (!o.name || !(o.price > 0)) return alert("Nomi va narxini to'g'ri kiriting.");
+      if (X.products.some((p) => p.name.toLowerCase() === o.name.toLowerCase())) return alert('Bunday mahsulot allaqachon bor.');
+      o.image = pendingPhoto; pendingPhoto = '';
+    }
+    if (t === 'orders') {
+      if (isAdmin()) return alert('Admin sotuv qilmaydi.');
+      const c = findCustomer(o.customerId);
+      const p = X.products.find((x) => x.id === o.productId);
+      if (!c || c.operatorId !== me().id || !p) return alert("Mijoz yoki mahsulot noto'g'ri.");
+      if (!(o.qty >= 1)) return alert("Soni kamida 1 bo'lishi kerak.");
+      o.price = p.price; // narx buyurtma paytida qotiriladi
+      addHistory(c, 'order', `Buyurtma: ${p.name} × ${o.qty} (${fmtMoney(p.price * o.qty)} so'm)`);
+      saveCustomers();
+    }
+    if (t === 'payments') {
+      if (isAdmin()) return alert("To'lovni operator kiritadi.");
+      const ord = myOrders().find((x) => x.id === o.orderId);
+      if (!ord) return alert("Buyurtma noto'g'ri.");
+      const due = dueOf(ord);
+      if (!(o.amount > 0)) return alert("Summa 0 dan katta bo'lishi kerak.");
+      if (o.amount > due) return alert(`Summa qoldiqdan oshib ketdi. Qoldiq: ${fmtMoney(due)} so'm`);
+      o.status = "To'langan"; o.at = new Date().toISOString(); o.by = me().id;
+      const c = findCustomer(ord.customerId);
+      if (c) { addHistory(c, 'payment', `To'lov: ${fmtMoney(o.amount)} so'm (${prod(ord.productId).name})`); saveCustomers(); }
+    }
+    X[t].push({ id: uid(), ...o });
+    if (t === 'orders') syncCustomer(o.customerId);
     saveX();
   });
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-q="del"]');
-    if (!b || !confirm("O'chirasizmi?")) return;
-    X[b.dataset.t] = X[b.dataset.t].filter((r) => r.id !== b.dataset.id);
+    if (!b) return;
+    if (!isAdmin()) return alert("O'chirish faqat admin uchun.");
+    const t = b.dataset.t, id = b.dataset.id;
+    if (t === 'products' && X.orders.some((o) => o.productId === id)) {
+      return alert("Bu mahsulot buyurtmalarda ishlatilgan, o'chirib bo'lmaydi.");
+    }
+    if (!confirm("O'chirasizmi?")) return;
+    if (t === 'orders') {
+      const ord = X.orders.find((o) => o.id === id);
+      X.payments = X.payments.filter((p) => p.orderId !== id); // buyurtma to'lovlari ham o'chadi
+      X.orders = X.orders.filter((o) => o.id !== id);
+      if (ord) syncCustomer(ord.customerId);
+    } else {
+      X[t] = X[t].filter((r) => r.id !== id);
+    }
     saveX();
   });
   document.addEventListener('change', (e) => {
     const s = e.target;
-    if (s.dataset.q !== 'st') return;
-    const rec = X[s.dataset.t].find((r) => r.id === s.dataset.id);
+    if (s.dataset.q !== 'st' || s.dataset.t !== 'orders') return;
+    if (isAdmin()) { renderMain(); return; }
+    const rec = myOrders().find((r) => r.id === s.dataset.id);
+    if (!rec) return;
+    if (s.value === 'Rad etildi' && paidOf(rec.id) > 0) {
+      alert("Bu buyurtmaga to'lov qilingan. Bekor qilish uchun adminga murojaat qiling.");
+      renderMain(); return;
+    }
+    const c = findCustomer(rec.customerId);
+    if (c) addHistory(c, 'order', `Buyurtma holati: ${rec.status} → ${s.value} (${prod(rec.productId).name})`);
     rec.status = s.value;
-    if (s.dataset.t === 'orders' && s.value === 'Yetkazildi') syncCustomer(rec.customerId);
+    syncCustomer(rec.customerId);
     saveX();
   });
   // Taklifdan tanlanganda narx o'zi yoziladi
@@ -1256,6 +1359,8 @@
     const id = t.dataset.id;
     if (kind === 'status') {
       const c = findCustomer(id);
+      const stErr = statusError(c, t.value);
+      if (stErr) { alert(stErr); renderList(); return; }
       setStatus(c, t.value); saveCustomers(); renderList();
     } else if (kind === 'operator') {
       const c = findCustomer(id);
