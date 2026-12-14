@@ -635,3 +635,88 @@ table.perms td:not(:first-child), table.perms th:not(:first-child) { text-align:
   .kcard { cursor: default; }
 }
 @media (hover: none) { .kc-move { display: block; } }
+
+/* ================= v6.2: Hisobot grafiklari, buyurtmalar kanbani, to'lovlar ================= */
+.kpis.k6 { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.grid-2.r-top { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.grid-2.r-top .card, .grid-2.r-mid .card { margin: 0; height: 100%; }
+.grid-2.r-mid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); margin: 16px 0; }
+.r-top .rchart { height: 220px; }
+
+/* Yarim doira va doira */
+.gauge { position: relative; max-width: 340px; margin: 0 auto; }
+.gauge svg { width: 100%; display: block; }
+.gauge path, .donut circle { fill: none; stroke-width: 26; }
+.donut circle { stroke-width: 22; }
+.g-bg { stroke: var(--surface-2) !important; }
+.gauge .g-center { position: absolute; left: 0; right: 0; top: 46%; text-align: center; }
+.gauge .g-center b, .donut .d-center b { font-size: 24px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.donut { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; justify-content: center; }
+.d-wrap { position: relative; width: 170px; flex: none; }
+.d-wrap svg { width: 100%; display: block; transform: rotate(-90deg); }
+.d-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.d-center small { color: var(--muted); font-size: 12px; }
+.legend { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; min-width: 180px; flex: 1; }
+.legend li { display: grid; grid-template-columns: 10px 1fr auto 40px; align-items: center; gap: 8px; font-size: 13px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; }
+.legend b { font-variant-numeric: tabular-nums; }
+.legend small { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Asboblar qatori */
+.toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+
+/* Buyurtma kartochkasi (kanban) */
+.oc-img { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); }
+.oc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.oc-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 0; font-size: 13px; }
+.oc-dl dt { color: var(--muted); }
+.oc-dl dd { margin: 0; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-dl .link { font-weight: 600; }
+.kcard:not([draggable]) { cursor: default; }
+.kc-move select { width: 100%; }
+
+/* To'lov holati yorlig'i */
+.pchip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.pchip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.p-ok { color: var(--ok); background: color-mix(in oklch, var(--ok) 12%, transparent); }
+.p-part { color: var(--primary); background: color-mix(in oklch, var(--primary) 12%, transparent); }
+.p-bad { color: var(--danger); background: color-mix(in oklch, var(--danger) 12%, transparent); }
+.p-wait { color: var(--warn); background: color-mix(in oklch, var(--warn) 14%, transparent); }
+.p-off { color: var(--muted); background: var(--surface-2); }
+
+/* To'lovlar sahifasi */
+.pks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 16px; }
+.pk { display: flex; gap: 14px; align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow-sm); }
+.pk-ic { width: 42px; height: 42px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--c); box-shadow: 0 6px 16px -6px var(--c); }
+.pk-ic .ic { width: 20px; height: 20px; }
+.pk small { color: var(--muted); font-size: 13px; font-weight: 500; }
+.pk b { display: block; font-size: 22px; font-weight: 700; letter-spacing: -.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.pk b em { font-style: normal; font-size: 12px; color: var(--muted); font-weight: 500; }
+.pk-t { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.pk-t small { font-size: 11.5px; font-weight: 400; }
+.pay-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; margin-bottom: 16px; }
+.pay-grid .card { margin: 0; }
+.pay-side { display: grid; gap: 16px; }
+.pay-side .donut { flex-direction: column; }
+.inv { padding-bottom: 6px; }
+.inv .card-head { flex-wrap: wrap; align-items: center; }
+.inv-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.inv-tools input { width: 220px; }
+.inv-tools select { width: auto; }
+.inv td small { display: block; color: var(--muted); font-size: 12px; }
+.spark { width: 100%; height: 90px; display: block; }
+.spark .area { fill: color-mix(in oklch, var(--primary) 16%, transparent); }
+.spark .ln { fill: none; stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.spark-val { font-size: 22px; font-weight: 700; letter-spacing: -.02em; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.spark-val small { font-size: 12px; color: var(--muted); font-weight: 500; }
+.spark-x { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+@media (max-width: 1100px) {
+  .grid-2.r-top, .grid-2.r-mid, .pay-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+  .inv-tools, .inv-tools input { width: 100%; }
+  .oc-img { height: 100px; }
+}
+div.kc-move { padding: 0 !important; }

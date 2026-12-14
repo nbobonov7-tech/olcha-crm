@@ -120,7 +120,9 @@
     page: 1,
     period: 'month',
     homePeriod: '30',
-    pf: { q: '', op: '' }
+    pf: { q: '', op: '' },
+    ordersView: 'board',
+    payF: { q: '', st: '' }
   };
   // Eski versiyadagi ma'lumotlarga yangi maydonlarni qo'shish
   function migrate() {
@@ -390,7 +392,7 @@
       if (o.status !== 'Yetkazildi' || !ids.has(o.customerId)) return;
       const c = findCustomer(o.customerId);
       withOrders.add(o.customerId);
-      ev.push({ date: isoDate(new Date(o.at || c.createdAt)), amount: sum(o) });
+      ev.push({ date: isoDate(new Date(o.doneAt || o.at || c.createdAt)), amount: sum(o) });
     });
     mine.forEach((c) => {
       if (c.status === 'sotib_oldi' && +c.amount > 0 && !withOrders.has(c.id)) ev.push({ date: isoDate(new Date(c.createdAt)), amount: +c.amount });
@@ -404,24 +406,88 @@
     const n = +p;
     return { from: addDays(-(n - 1)), to: todayISO(), pfrom: addDays(-(2 * n - 1)), pto: addDays(-n) };
   }
-  function trend(cur, prev) {
+  function trend(cur, prev, inv = false) {
     if (prev == null) return '';
-    if (!prev) return cur ? '<span class="trend up">↗ yangi</span>' : '<span class="trend">—</span>';
+    if (!prev) return cur ? `<span class="trend ${inv ? '' : 'up'}">↗ yangi</span>` : '<span class="trend">—</span>';
     const d = ((cur - prev) / prev) * 100;
-    const cls = d > 0.05 ? 'up' : d < -0.05 ? 'down' : '';
+    const good = inv ? d < 0 : d > 0;
+    const cls = Math.abs(d) <= 0.05 ? '' : good ? 'up' : 'down';
     return `<span class="trend ${cls}">${d > 0 ? '↗' : d < 0 ? '↘' : '→'} ${Math.abs(d).toFixed(1)}%</span>`;
   }
   // Kartochka: qiymat, o'tgan davr bilan solishtirish, chiziqda o'tgan davr belgisi
-  function kpi(title, value, cur, prev, unit = '', barPct = null) {
+  function kpi(title, value, cur, prev, unit = '', barPct = null, inv = false) {
     const max = Math.max(cur, prev || 0) || 1;
     const fill = barPct != null ? barPct : Math.round((cur / max) * 100);
     const mark = barPct != null || prev == null ? null : Math.round(((prev || 0) / max) * 100);
     return `<div class="kpi">
       <div class="kpi-top"><span>${title}</span>${prev != null ? '<small>o\'tgan davrga nisbatan</small>' : ''}</div>
       <div class="kbar"><i style="width:${fill}%"></i>${mark != null ? `<b style="left:${mark}%" title="O'tgan davr"></b>` : ''}</div>
-      <div class="kpi-val"><strong>${value}</strong>${unit ? `<em>${unit}</em>` : ''}${trend(cur, prev)}</div>
+      <div class="kpi-val"><strong>${value}</strong>${unit ? `<em>${unit}</em>` : ''}${trend(cur, prev, inv)}</div>
     </div>`;
   }
+  // ---------- Kichik grafiklar: yarim doira, doira, ustunlar, mini maydon ----------
+  const SEG_COLORS = ['var(--primary)', 'var(--info)', 'var(--ok)', 'var(--warn)', 'var(--danger)'];
+  // parts: [{ label, v, color }] — yarim doira (gauge)
+  function gauge(parts, center, fmt = fmtShort) {
+    const total = parts.reduce((a, p) => a + p.v, 0);
+    const L = Math.PI * 80;
+    let off = 0;
+    const arcs = parts.map((p, i) => {
+      const len = total ? (p.v / total) * L : 0;
+      const s = `<path d="M20,100 A80,80 0 0 1 180,100" pathLength="${L.toFixed(2)}" style="stroke:${p.color || SEG_COLORS[i]}" stroke-dasharray="${len.toFixed(2)} ${L.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
+      off += len;
+      return s;
+    }).join('');
+    return `<div class="gauge">
+      <svg viewBox="0 0 200 110" aria-hidden="true"><path class="g-bg" d="M20,100 A80,80 0 0 1 180,100"/>${total ? arcs : ''}</svg>
+      <div class="g-center"><b>${center}</b></div>
+      ${legend(parts, total, fmt)}
+    </div>`;
+  }
+  // To'liq doira (donut)
+  function donut(parts, center, sub, fmt = fmtShort) {
+    const total = parts.reduce((a, p) => a + p.v, 0);
+    const L = 2 * Math.PI * 60;
+    let off = 0;
+    const arcs = parts.map((p, i) => {
+      const len = total ? (p.v / total) * L : 0;
+      const s = `<circle cx="80" cy="80" r="60" style="stroke:${p.color || SEG_COLORS[i]}" stroke-dasharray="${len.toFixed(2)} ${L.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
+      off += len;
+      return s;
+    }).join('');
+    return `<div class="donut">
+      <div class="d-wrap"><svg viewBox="0 0 160 160" aria-hidden="true"><circle class="g-bg" cx="80" cy="80" r="60"/>${total ? arcs : ''}</svg>
+      <div class="d-center"><b>${center}</b>${sub ? `<small>${sub}</small>` : ''}</div></div>
+      ${legend(parts, total, fmt)}
+    </div>`;
+  }
+  function legend(parts, total, fmt) {
+    return `<ul class="legend">${parts.map((p, i) => `<li><i style="background:${p.color || SEG_COLORS[i]}"></i><span>${esc(p.label)}</span><b>${fmt(p.v)}</b><small>${total ? Math.round((p.v / total) * 100) : 0}%</small></li>`).join('')}</ul>`;
+  }
+  // Ustunli grafik (foiz yoki son); items: [{ label, title, v }]
+  function bars(items, unit = '', max = null) {
+    const m = max || Math.max(1, ...items.map((x) => x.v));
+    const every = items.length > 14 ? 5 : 1;
+    return `<div class="chart">${items.map((b, i) => `
+      <div class="col" title="${esc(b.title || b.label)}: ${Math.round(b.v)}${unit}">
+        <span class="v">${b.v ? Math.round(b.v) + unit : ''}</span>
+        <div class="bw"><div class="b" style="height:${Math.round((b.v / m) * 100)}%"></div></div>
+        <span class="l">${i % every === 0 || i === items.length - 1 ? esc(b.label) : ''}</span>
+      </div>`).join('')}</div>`;
+  }
+  // Mini maydon grafigi (to'lovlar dinamikasi)
+  function spark(values) {
+    const n = values.length, W = 300, H = 90, m = Math.max(1, ...values) * 1.1;
+    const pts = values.map((v, i) => `${((i / Math.max(1, n - 1)) * W).toFixed(1)},${(H - (v / m) * H).toFixed(1)}`);
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      <polygon class="area" points="0,${H} ${pts.join(' ')} ${W},${H}"/><polyline class="ln" points="${pts.join(' ')}"/></svg>`;
+  }
+  const lastMonths = (n) => {
+    const out = [];
+    let [y, m] = todayISO().slice(0, 7).split('-').map(Number);
+    for (let i = 0; i < n; i++) { out.unshift({ key: `${y}-${pad(m)}`, label: MONTHS[m - 1], title: `${MONTHS[m - 1]} ${y}` }); if (--m < 1) { m = 12; y--; } }
+    return out;
+  };
   // ---------- Daromad grafigi (SVG maydon grafigi + kursor ostida qiymat) ----------
   let chartSeries = [];
   function revenueChart(p) {
@@ -564,6 +630,8 @@
       return c.name.toLowerCase().includes(q) || (qd && phoneDigits(c.phone).includes(qd));
     });
     const today = todayISO();
+    const dealValue = (c) => X.orders.filter((o) => o.customerId === c.id && o.status !== 'Rad etildi').reduce((a, o) => a + sum(o), 0);
+    const lastAct = (c) => ((c.history || []).slice(-1)[0] || {}).at || c.createdAt;
     const nextTask = (c) => myTasks().filter((t) => t.customerId === c.id && !t.done).sort((a, b) => a.date.localeCompare(b.date))[0];
     const card = (c) => {
       const t = nextTask(c);
@@ -572,7 +640,7 @@
         <div class="kc-top">${avatar(c.name)}<div class="kc-name"><button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button><small>${esc(c.phone)}</small></div></div>
         <div class="kc-meta">
           <span class="chip">${esc(c.source)}</span>
-          ${c.status === 'sotib_oldi' && +c.amount > 0 ? `<span class="chip ok">${fmtShort(c.amount)} so'm</span>` : ''}
+          ${dealValue(c) ? `<span class="chip ${c.status === 'sotib_oldi' ? 'ok' : ''}">${fmtShort(dealValue(c))} so'm</span>` : ''}
           ${debt > 0 ? `<span class="chip bad">Qarz ${fmtShort(debt)}</span>` : ''}
           ${t ? `<span class="chip ${t.date < today ? 'bad' : t.date === today ? 'warn' : ''}" title="${esc(t.text)}">⏰ ${t.date === today ? 'Bugun' : fmtDate(t.date).slice(0, 5)}</span>` : ''}
         </div>
@@ -582,7 +650,7 @@
     };
     return `
       <div class="page-head">
-        <div><h1>Sotuv voronkasi</h1><div class="muted">Mijozni sichqoncha bilan boshqa bosqichga sudrab o'tkazing</div></div>
+        <div><h1>Sotuv voronkasi</h1><div class="muted">${list.length} ta mijoz · oxirgi faollik bo'yicha · kartani sudrab bosqichni o'zgartiring</div></div>
         <button class="btn primary" data-act="add-customer">+ Yangi mijoz</button>
       </div>
       <div class="filters kfilters">
@@ -591,10 +659,10 @@
       </div>
       <div class="kanban">
         ${Object.entries(STATUSES).map(([k, v]) => {
-          const cs = list.filter((c) => c.status === k).sort(SORTERS.new);
-          const total = cs.reduce((a, c) => a + (+c.amount || 0), 0);
+          const cs = list.filter((c) => c.status === k).sort((a, b) => String(lastAct(b)).localeCompare(String(lastAct(a))));
+          const total = cs.reduce((a, c) => a + dealValue(c), 0);
           return `<section class="kcol st-${k}" data-kstatus="${k}" aria-label="${v}">
-            <header><span class="status st-${k}">${v}</span><b>${cs.length}</b>${k === 'sotib_oldi' && total ? `<small>${fmtShort(total)} so'm</small>` : ''}</header>
+            <header><span class="status st-${k}">${v}</span><b>${cs.length}</b><small>${fmtShort(total)} so'm</small></header>
             <div class="kcards">${cs.map(card).join('') || '<div class="kempty">Bo\'sh</div>'}</div>
             ${k === 'yangi' ? '<button class="kadd" data-act="add-customer">+ Mijoz qo\'shish</button>' : ''}
           </section>`;
@@ -602,11 +670,12 @@
       </div>`;
   }
   // Sudrab o'tkazish (HTML5 drag & drop). Biznes qoidalari: statusError()
-  let dragId = null;
+  let dragId = null, dragKind = '';
   document.addEventListener('dragstart', (e) => {
-    const c = e.target.closest && e.target.closest('.kcard');
+    const c = e.target.closest && e.target.closest('.kcard[draggable="true"]');
     if (!c) return;
-    dragId = c.dataset.kid;
+    dragKind = c.dataset.oid ? 'order' : 'cust';
+    dragId = c.dataset.oid || c.dataset.kid;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', dragId);
     c.classList.add('dragging');
@@ -617,16 +686,26 @@
     document.querySelectorAll('.kcol.over').forEach((x) => x.classList.remove('over'));
   });
   document.addEventListener('dragover', (e) => {
-    const col = e.target.closest && e.target.closest('.kcol');
+    const col = e.target.closest && e.target.closest(dragKind === 'order' ? '.kcol[data-ostatus]' : '.kcol[data-kstatus]');
     if (!col || !dragId) return;
     e.preventDefault();
     document.querySelectorAll('.kcol.over').forEach((x) => { if (x !== col) x.classList.remove('over'); });
     col.classList.add('over');
   });
   document.addEventListener('drop', (e) => {
-    const col = e.target.closest && e.target.closest('.kcol');
+    const col = e.target.closest && e.target.closest(dragKind === 'order' ? '.kcol[data-ostatus]' : '.kcol[data-kstatus]');
     if (!col || !dragId) return;
     e.preventDefault();
+    if (dragKind === 'order') {
+      const rec = myOrders().find((r) => r.id === dragId);
+      dragId = null;
+      const to = col.dataset.ostatus;
+      if (!rec || rec.status === to) { renderMain(); return; }
+      const err = setOrderStatus(rec, to);
+      if (err) { toast(err, 'error'); renderMain(); return; }
+      toast(`${prod(rec.productId).name}: ${to}`, 'ok');
+      return;
+    }
     const c = findCustomer(dragId);
     dragId = null;
     const to = col.dataset.kstatus;
@@ -1146,28 +1225,49 @@
     const list = periodFilter(all);
     const total = list.length;
     const bought = list.filter((c) => c.status === 'sotib_oldi').length;
-    const rejected = list.filter((c) => c.status === 'rad_etdi').length;
-    const inProgress = total - bought - rejected;
+    const P = { week: '7', month: '30', all: 'all' }[state.period];
+    const rg = periodRange(P);
+    const inR = (d, a, b) => !rg || (d >= a && d <= b);
+    const cDate = (c) => isoDate(new Date(c.createdAt));
+    const delivered = myOrders().filter((o) => o.status === 'Yetkazildi');
+    const oDate = (o) => isoDate(new Date(o.doneAt || o.at || (findCustomer(o.customerId) || {}).createdAt));
+    const calc = (a, b) => {
+      const ds = delivered.filter((o) => inR(oDate(o), a, b));
+      const rev = ds.reduce((x, o) => x + sum(o), 0);
+      const custs = all.filter((c) => inR(cDate(c), a, b));
+      const won = custs.filter((c) => c.status === 'sotib_oldi').length;
+      const cyc = ds.map((o) => { const c = findCustomer(o.customerId); return c ? (new Date(o.doneAt || o.at || c.createdAt) - new Date(c.createdAt)) / 864e5 : 0; });
+      const acts = custs.reduce((x, c) => x + (c.history || []).length, 0);
+      return { rev, deals: ds.length, conv: custs.length ? (won / custs.length) * 100 : 0, avg: ds.length ? rev / ds.length : 0,
+        cycle: cyc.length ? cyc.reduce((x, y) => x + y, 0) / cyc.length : 0, act: custs.length ? acts / custs.length : 0 };
+    };
+    const cur = calc(rg && rg.from, rg && rg.to);
+    const prev = rg ? calc(rg.pfrom, rg.pto) : null;
+    // Manbalar bo'yicha sotuv summasi (xarita o'rniga: bizda mijoz manzili yo'q, manba bor)
+    const bySrc = SOURCES.map((s, i) => ({ label: s, v: delivered.filter((o) => inR(oDate(o), rg && rg.from, rg && rg.to) && (findCustomer(o.customerId) || {}).source === s).reduce((x, o) => x + sum(o), 0), color: SEG_COLORS[i] }));
+    // Oylik konversiya (oxirgi 12 oy)
+    const conv = lastMonths(12).map((m) => {
+      const cs = all.filter((c) => c.createdAt.slice(0, 7) === m.key);
+      return { label: m.label, title: `${m.title} · ${cs.length} mijoz`, v: cs.length ? (cs.filter((c) => c.status === 'sotib_oldi').length / cs.length) * 100 : 0 };
+    });
     const sources = SOURCES.map((s) => {
       const arr = list.filter((c) => c.source === s);
       const b = arr.filter((c) => c.status === 'sotib_oldi').length;
       return { s, n: arr.length, b, conv: pct(b, arr.length), sum: sumAmount(arr) };
     });
     const maxSrc = Math.max(1, ...sources.map((x) => x.n));
-    const stat = Object.entries(STATUSES).map(([k, v]) => ({
-      k, v, n: list.filter((c) => c.status === k).length
-    }));
+    const stat = Object.entries(STATUSES).map(([k, v]) => ({ k, v, n: list.filter((c) => c.status === k).length }));
     let opBlock = '';
     if (isAdmin()) {
       const rows = operators().map((o) => {
         const arr = list.filter((c) => c.operatorId === o.id);
         const b = arr.filter((c) => c.status === 'sotib_oldi').length;
-        return `<tr><td>${esc(o.name)}</td><td>${arr.length}</td><td>${b}</td><td>${pct(b, arr.length)}%</td><td>${fmtMoney(sumAmount(arr))}</td></tr>`;
+        return `<tr><td><div class="who">${avatar(o.name)}${esc(o.name)}</div></td><td>${arr.length}</td><td>${b}</td><td>${pct(b, arr.length)}%</td><td>${fmtMoney(sumAmount(arr))}</td></tr>`;
       }).join('');
       opBlock = `
         <div class="card">
           <h2>Operatorlar bo'yicha</h2>
-          <div class="table-wrap" style="border:0">
+          <div class="table-wrap" style="border:0;box-shadow:none">
           <table>
             <thead><tr><th>Operator</th><th>Mijozlar</th><th>Sotib oldi</th><th>Konversiya</th><th>Summa (so'm)</th></tr></thead>
             <tbody>${rows || '<tr><td colspan="5" class="empty">Operator yo\'q</td></tr>'}</tbody>
@@ -1175,52 +1275,54 @@
           </div>
         </div>`;
     }
+    const dayFmt = (v) => (v ? v.toFixed(1) : '0');
     return `
       <div class="page-head">
-        <div><h1>Hisobot</h1><div class="muted">${isAdmin() ? 'Barcha operatorlar' : 'Faqat sizning mijozlaringiz'}</div></div>
+        <div><h1>Hisobot</h1><div class="muted">${isAdmin() ? 'Barcha operatorlar' : 'Faqat sizning mijozlaringiz'}${rg ? ` · o'tgan davr bilan solishtirilgan` : ''}</div></div>
         <select id="period" style="width:auto" aria-label="Davr">
           <option value="week" ${state.period === 'week' ? 'selected' : ''}>Oxirgi 7 kun</option>
           <option value="month" ${state.period === 'month' ? 'selected' : ''}>Oxirgi 30 kun</option>
           <option value="all" ${state.period === 'all' ? 'selected' : ''}>Butun davr</option>
         </select>
       </div>
-      <div class="stats">
-        <div class="stat"><small>Kelgan mijozlar</small><b>${total}</b></div>
-        <div class="stat"><small>Sotib oldi</small><b style="color:var(--ok)">${bought}</b></div>
-        <div class="stat"><small>Rad etdi</small><b style="color:var(--danger)">${rejected}</b></div>
-        <div class="stat"><small>Jarayonda</small><b>${inProgress}</b></div>
-        <div class="stat"><small>Konversiya</small><b>${pct(bought, total)}%</b></div>
-        <div class="stat"><small>Sotuv summasi</small><b style="font-size:20px">${fmtMoney(sumAmount(list))} <small>so'm</small></b></div>
+      <div class="kpis k6">
+        ${kpi('Sotuv summasi', fmtShort(cur.rev), cur.rev, prev && prev.rev, "so'm")}
+        ${kpi('Yopilgan bitimlar', cur.deals, cur.deals, prev && prev.deals)}
+        ${kpi('Konversiya', Math.round(cur.conv), cur.conv, prev && prev.conv, '%', Math.round(cur.conv))}
+        ${kpi("O'rtacha chek", fmtShort(cur.avg), cur.avg, prev && prev.avg, "so'm")}
+        ${kpi("O'rtacha sotuv sikli", dayFmt(cur.cycle), cur.cycle, prev && prev.cycle, 'kun', null, true)}
+        ${kpi('Mijozga faollik', dayFmt(cur.act), cur.act, prev && prev.act, 'amal')}
       </div>
-      ${trendChart(all)}
-      <div class="grid-2">
+      <div class="grid-2 r-top">
+        ${revenueChart(P)}
         <div class="card">
-          <h2>Manbalar bo'yicha taqqoslash</h2>
-          <div class="table-wrap" style="border:0">
-          <table>
-            <thead><tr><th>Manba</th><th>Kelgan</th><th>Sotib oldi</th><th>Konv.</th><th>Summa</th><th></th></tr></thead>
-            <tbody>
-              ${sources.map((x) => `
-                <tr>
-                  <td><b>${x.s}</b></td><td>${x.n}</td><td>${x.b}</td><td>${x.conv}%</td><td>${fmtMoney(x.sum)}</td>
-                  <td><div class="bar"><i style="width:${pct(x.n, maxSrc)}%"></i></div></td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
-          </div>
+          <div class="card-head"><h2>Manbalar bo'yicha sotuv</h2><span class="muted">so'm</span></div>
+          ${gauge(bySrc, fmtShort(bySrc.reduce((a, x) => a + x.v, 0)))}
+        </div>
+      </div>
+      <div class="grid-2 r-mid">
+        <div class="card">
+          <div class="card-head"><h2>Holatlar bo'yicha mijozlar</h2><span class="muted">${total} ta</span></div>
+          ${donut(stat.map((x) => ({ label: x.v, v: x.n, color: { yangi: 'var(--info)', aloqada: 'var(--warn)', qiziqdi: 'var(--primary)', sotib_oldi: 'var(--ok)', rad_etdi: 'var(--danger)' }[x.k] })), total, 'mijoz', (v) => v)}
         </div>
         <div class="card">
-          <h2>Holatlar bo'yicha</h2>
-          <table>
-            <tbody>
-              ${stat.map((x) => `
-                <tr>
-                  <td><span class="status st-${x.k}">${x.v}</span></td>
-                  <td>${x.n}</td>
-                  <td><div class="bar ${x.k === 'sotib_oldi' ? 'green' : ''}"><i style="width:${pct(x.n, total)}%"></i></div></td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
+          <div class="card-head"><h2>Oylik konversiya</h2><span class="muted">kelgan mijozlardan sotib olganlar, %</span></div>
+          ${conv.some((x) => x.v) ? bars(conv, '%', 100) : '<div class="chart-empty">Hali sotuv yo\'q.</div>'}
+        </div>
+      </div>
+      <div class="card">
+        <h2>Manbalar bo'yicha taqqoslash</h2>
+        <div class="table-wrap" style="border:0;box-shadow:none">
+        <table>
+          <thead><tr><th>Manba</th><th>Kelgan</th><th>Sotib oldi</th><th>Konv.</th><th>Summa</th><th></th></tr></thead>
+          <tbody>
+            ${sources.map((x) => `
+              <tr>
+                <td><b>${x.s}</b></td><td>${x.n}</td><td>${x.b}</td><td>${x.conv}%</td><td>${fmtMoney(x.sum)}</td>
+                <td><div class="bar"><i style="width:${pct(x.n, maxSrc)}%"></i></div></td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
         </div>
       </div>
       ${opBlock}`;
@@ -1409,14 +1511,15 @@
   const stSelect = (t, r, list) => `<select data-q="st" data-t="${t}" data-id="${r.id}">${opt(list.map((s) => [s, s]), r.status)}</select>`;
   // Hamma sahifa shu bitta funksiya bilan chiziladi: sarlavha + (forma) + jadval
   // O'chirish tugmasi faqat adminga ko'rinadi (operator buyurtma/to'lovni o'chirib "yashira" olmasin)
-  const page = (title, form, head, rows, t, top = '') => {
+  const page = (title, form, head, rows, t, top = '', mid = '') => {
     const del = t && isAdmin();
     return `
     <div class="page-head"><h1>${title}</h1></div>${top}
     ${form ? `<form class="card" data-q="add" data-t="${t}" style="display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${form}<button class="btn primary">+ Qo'shish</button></form>` : ''}
-    <div class="table-wrap"><table class="responsive"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}${del ? '<th></th>' : ''}</tr></thead><tbody>
+    ${mid}
+    ${head ? `<div class="table-wrap"><table class="responsive"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}${del ? '<th></th>' : ''}</tr></thead><tbody>
     ${rows.length ? rows.map((r) => `<tr>${r.cells.map((c, i) => `<td data-label="${head[i]}">${c}</td>`).join('')}${del ? `<td><button class="btn small danger" data-q="del" data-t="${t}" data-id="${r.id}">✕</button></td>` : ''}</tr>`).join('') : '<tr><td colspan="9" class="empty">Hozircha bo\'sh</td></tr>'}
-    </tbody></table></div>`;
+    </tbody></table></div>` : ''}`;
   };
   const stat = (t, v) => `<div class="stat"><small>${t}</small><b>${v}</b></div>`;
   // Taklif qilinadigan mahsulotlar (o'zingiznikini yozing)
@@ -1552,13 +1655,130 @@
         <div class="mini"><div><button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button><small>${esc(c.phone)}</small></div>
         <b style="color:var(--danger)">${fmtMoney(d)} so'm</b></div>`).join('') : `<div class="empty">Qarzdorlar yo'q 🎉</div>`}</div>`;
   }
+  // ---------- Buyurtma holatini o'zgartirish (jadval, kanban va sudrash uchun yagona joy) ----------
+  function setOrderStatus(rec, val) {
+    if (isAdmin()) return "Buyurtma holatini operator yuritadi.";
+    if (!rec || rec.status === val) return null;
+    if (val === 'Rad etildi' && paidOf(rec.id) > 0) return "Bu buyurtmaga to'lov qilingan. Bekor qilish uchun adminga murojaat qiling.";
+    const c = findCustomer(rec.customerId);
+    if (c) addHistory(c, 'order', `Buyurtma holati: ${rec.status} → ${val} (${prod(rec.productId).name})`);
+    rec.status = val;
+    if (val === 'Yetkazildi') rec.doneAt = new Date().toISOString();
+    syncCustomer(rec.customerId);
+    saveX();
+    return null;
+  }
+  const ORDER_COLORS = { Yangi: 'var(--info)', Yetkazilmoqda: 'var(--warn)', Yetkazildi: 'var(--ok)', 'Rad etildi': 'var(--danger)' };
+  // To'lov holati: [kalit, matn]
+  function payState(o) {
+    if (o.status === 'Rad etildi') return ['off', 'Bekor'];
+    const paid = paidOf(o.id), total = sum(o);
+    if (paid >= total) return ['ok', "To'langan"];
+    if (paid > 0) return ['part', 'Qisman'];
+    return o.status === 'Yetkazildi' ? ['bad', "To'lanmagan"] : ['wait', 'Kutilmoqda'];
+  }
+  const payChip = (o) => { const [k, t] = payState(o); return `<span class="pchip p-${k}">${t}</span>`; };
+  function orderCard(o) {
+    const p = prod(o.productId), c = findCustomer(o.customerId) || { id: '', name: '—', phone: '' };
+    const paid = paidOf(o.id);
+    return `<article class="kcard ocard" ${isAdmin() ? '' : 'draggable="true"'} data-oid="${o.id}">
+      ${p.image ? `<img class="oc-img" src="${p.image}" alt="${esc(p.name)}">` : ''}
+      <div class="oc-head"><b>${esc(p.name)}</b>${payChip(o)}</div>
+      <dl class="oc-dl">
+        <dt>Mijoz</dt><dd><button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button></dd>
+        <dt>Soni</dt><dd>${o.qty} ta</dd>
+        <dt>Summa</dt><dd><b>${fmtMoney(sum(o))} so'm</b></dd>
+        ${paid ? `<dt>To'langan</dt><dd>${fmtMoney(paid)} so'm</dd>` : ''}
+        ${isAdmin() ? `<dt>Operator</dt><dd>${esc(userName(c.operatorId))}</dd>` : ''}
+        ${o.at ? `<dt>Sana</dt><dd>${fmtDate(isoDate(new Date(o.at)))}</dd>` : ''}
+      </dl>
+      ${isAdmin() ? '' : `<div class="kc-move">${stSelect('orders', o, ORDER_ST)}</div>`}
+    </article>`;
+  }
+  function ordersBoard(list) {
+    return `<div class="kanban">${ORDER_ST.map((s) => {
+      const os = list.filter((o) => o.status === s).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+      const total = os.reduce((a, o) => a + sum(o), 0);
+      return `<section class="kcol" style="--c:${ORDER_COLORS[s]}" data-ostatus="${s}" aria-label="${s}">
+        <header><span class="status" style="--c:${ORDER_COLORS[s]}">${s}</span><b>${os.length}</b>${total ? `<small>${fmtShort(total)} so'm</small>` : ''}</header>
+        <div class="kcards">${os.map(orderCard).join('') || '<div class="kempty">Bo\'sh</div>'}</div>
+      </section>`;
+    }).join('')}</div>`;
+  }
+  const viewSeg = (key, cur, opts) => `<div class="seg" role="tablist">${opts.map(([k, t]) => `<button role="tab" aria-selected="${cur === k}" class="${cur === k ? 'on' : ''}" data-act="view-mode" data-key="${key}" data-v="${k}">${t}</button>`).join('')}</div>`;
+  // Kartochka: rangli ikonka + qiymat + o'tgan oyga nisbatan
+  const pkCard = (ic, color, title, value, cur, prev) => `<div class="pk"><span class="pk-ic" style="--c:${color}">${icon(ic)}</span>
+    <div><small>${title}</small><b>${value} <em>so'm</em></b>${prev != null ? `<span class="pk-t">${trend(cur, prev)} <small>o'tgan oyga nisbatan</small></span>` : ''}</div></div>`;
+  function paymentsTop() {
+    const ords = myOrders(), pays = myPayments();
+    const live = ords.filter((o) => o.status !== 'Rad etildi');
+    const m0 = todayISO().slice(0, 7), m1 = lastMonths(2)[0].key;
+    const inM = (d, m) => String(d || '').slice(0, 7) === m;
+    const salesM = (m) => live.filter((o) => inM(o.at, m)).reduce((a, o) => a + sum(o), 0);
+    const paidM = (m) => pays.filter((p) => inM(p.at, m)).reduce((a, p) => a + p.amount, 0);
+    const totalSales = live.reduce((a, o) => a + sum(o), 0);
+    const paid = pays.reduce((a, p) => a + p.amount, 0);
+    const debt = myCustomers().reduce((a, c) => a + debtOf(c.id), 0);
+    const waiting = live.filter((o) => o.status !== 'Yetkazildi').reduce((a, o) => a + dueOf(o), 0);
+    // So'nggi 30 kun to'lovlari
+    const days = []; for (let i = 29; i >= 0; i--) days.push(addDays(-i));
+    const daily = days.map((d) => pays.filter((p) => p.at && isoDate(new Date(p.at)) === d).reduce((a, p) => a + p.amount, 0));
+    const f = state.payF;
+    const q = f.q.trim().toLowerCase();
+    const rows = ords.filter((o) => {
+      const c = findCustomer(o.customerId) || { name: '', phone: '' };
+      if (f.st && payState(o)[0] !== f.st) return false;
+      return !q || c.name.toLowerCase().includes(q) || prod(o.productId).name.toLowerCase().includes(q) || phoneDigits(c.phone).includes(phoneDigits(q) || '@');
+    }).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    const states = [['', 'Barchasi'], ['ok', "To'langan"], ['part', 'Qisman'], ['bad', "To'lanmagan"], ['wait', 'Kutilmoqda'], ['off', 'Bekor']];
+    return `
+      <div class="pks">
+        ${pkCard('cart', 'var(--info)', 'Jami savdo', fmtMoney(totalSales), salesM(m0), salesM(m1))}
+        ${pkCard('wallet', 'var(--ok)', "To'langan", fmtMoney(paid), paidM(m0), paidM(m1))}
+        ${pkCard('bell', 'var(--danger)', 'Qarz (yetkazilgan)', fmtMoney(debt))}
+      </div>
+      <div class="pay-grid">
+        <div class="card inv">
+          <div class="card-head"><h2>Hisob-kitoblar</h2>
+            <div class="inv-tools">
+              <input id="pay-q" type="search" placeholder="Mijoz yoki mahsulot..." value="${esc(f.q)}" aria-label="Qidirish">
+              <select id="pay-st" aria-label="To'lov holati">${opt(states, f.st)}</select>
+            </div>
+          </div>
+          <div class="table-wrap" style="border:0;box-shadow:none;margin:0">
+          <table class="responsive">
+            <thead><tr><th>Mijoz</th><th>Mahsulot</th><th>Buyurtma</th><th>To'lov</th><th>Summa</th><th>Qoldiq</th></tr></thead>
+            <tbody>${rows.length ? rows.map((o) => { const c = findCustomer(o.customerId) || { id: '', name: '—', phone: '' }; return `<tr>
+              <td data-label="Mijoz"><div class="who">${avatar(c.name)}<div><button class="link" data-act="history" data-id="${c.id}">${esc(c.name)}</button><small>${esc(c.phone)}</small></div></div></td>
+              <td data-label="Mahsulot">${thumb(prod(o.productId), true)}${esc(prod(o.productId).name)} × ${o.qty}</td>
+              <td data-label="Buyurtma"><span class="status" style="--c:${ORDER_COLORS[o.status]}">${esc(o.status)}</span></td>
+              <td data-label="To'lov">${payChip(o)}</td>
+              <td data-label="Summa"><b>${fmtMoney(sum(o))}</b></td>
+              <td data-label="Qoldiq">${dueOf(o) ? fmtMoney(dueOf(o)) : '—'}</td></tr>`; }).join('') : '<tr><td colspan="6" class="empty">Topilmadi</td></tr>'}</tbody>
+          </table></div>
+        </div>
+        <div class="pay-side">
+          <div class="card">
+            <div class="card-head"><h2>To'lovlar</h2><span class="muted">30 kun</span></div>
+            <div class="spark-val">${fmtMoney(daily.reduce((a, v) => a + v, 0))} <small>so'm</small></div>
+            ${spark(daily)}
+            <div class="spark-x"><span>${fmtDate(days[0])}</span><span>${fmtDate(days[29])}</span></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Pul holati</h2></div>
+            ${donut([{ label: "To'langan", v: paid, color: 'var(--ok)' }, { label: 'Qarz', v: debt, color: 'var(--danger)' }, { label: 'Kutilmoqda', v: waiting, color: 'var(--warn)' }], fmtShort(paid), "to'langan")}
+          </div>
+        </div>
+      </div>`;
+  }
   const PAGES = {
     // Sotuvlar: faqat "Yetkazildi" buyurtmalar (o'zi hisoblanadi, saqlanmaydi)
     sales: () => {
       const d = myOrders().filter((o) => o.status === 'Yetkazildi');
       return page('Sotuvlar', '', ['Mijoz', 'Mahsulot', 'Soni', 'Summa', 'Qoldiq (qarz)'],
-        d.map((o) => ({ cells: [esc(cust(o.customerId)), thumb(prod(o.productId), true) + esc(prod(o.productId).name), o.qty, fmtMoney(sum(o)), fmtMoney(dueOf(o))] })), '',
-        `<div class="stats">${stat('Sotuvlar soni', d.length)}${stat("Jami summa (so'm)", fmtMoney(d.reduce((s, o) => s + sum(o), 0)))}</div>`);
+        d.map((o) => ({ cells: [`<div class="who">${avatar(cust(o.customerId))}<button class="link" data-act="history" data-id="${o.customerId}">${esc(cust(o.customerId))}</button></div>`, thumb(prod(o.productId), true) + esc(prod(o.productId).name), o.qty, fmtMoney(sum(o)), fmtMoney(dueOf(o))] })), '',
+        `<div class="stats">${stat('Sotuvlar soni', d.length)}${stat("Jami summa (so'm)", fmtMoney(d.reduce((s, o) => s + sum(o), 0)))}${stat("O'rtacha chek (so'm)", fmtMoney(d.length ? Math.round(d.reduce((s, o) => s + sum(o), 0) / d.length) : 0))}${stat("Qarz (so'm)", fmtMoney(d.reduce((s, o) => s + dueOf(o), 0)))}</div>
+        <p class="muted" style="margin-top:-12px">Sotuv — holati "Yetkazildi" bo'lgan buyurtma. Bosqichlar bo'yicha ko'rish: <button class="link" data-nav="pipeline">Voronka</button>.</p>`);
     },
     // Mahsulotlar: katalogni faqat admin boshqaradi, operator faqat ko'radi
     products: () => page('Mahsulotlar',
@@ -1579,25 +1799,29 @@
       else form = `<select name="customerId" required>${opt(custs.map((c) => [c.id, c.name]))}</select>
        <select name="productId" required>${opt(X.products.map((p) => [p.id, `${p.name} — ${fmtMoney(p.price)}`]))}</select>
        <input name="qty" type="number" min="1" value="1" required><select name="status">${opt(ORDER_ST.map((s) => [s, s]))}</select>`;
+      const seg = `<div class="toolbar">${viewSeg('ordersView', state.ordersView, [['board', 'Kanban'], ['table', 'Jadval']])}
+        <span class="muted">${isAdmin() ? '' : 'Kartani sudrab holatini o\'zgartiring'}</span></div>`;
+      if (state.ordersView === 'board') return page('Buyurtmalar', form, null, [], 'orders', note + seg, ordersBoard(myOrders()));
       return page('Buyurtmalar', form,
         ['Mijoz', 'Mahsulot', 'Soni', 'Summa', "To'langan", 'Holat'],
         myOrders().map((o) => ({ id: o.id, cells: [esc(cust(o.customerId)), thumb(prod(o.productId), true) + esc(prod(o.productId).name), o.qty, fmtMoney(sum(o)), fmtMoney(paidOf(o.id)),
-          isAdmin() ? esc(o.status) : stSelect('orders', o, ORDER_ST)] })), 'orders', note);
+          isAdmin() ? esc(o.status) : stSelect('orders', o, ORDER_ST)] })), 'orders', note + seg);
     },
     // To'lovlar: faqat haqiqatda olingan pul yoziladi; qarz buyurtmalardan o'zi hisoblanadi
     payments: () => {
       const pays = myPayments();
       const open = myOrders().filter((o) => dueOf(o) > 0);
-      const debt = myCustomers().reduce((a, c) => a + debtOf(c.id), 0);
       let form = '', note = '';
       if (isAdmin()) note = `<p class="muted">To'lovlarni operatorlar kiritadi. Admin faqat nazorat qiladi.</p>`;
       else if (!open.length) note = `<p class="muted">To'lanmagan buyurtma yo'q.</p>`;
       else form = `<select name="orderId" required>${opt(open.map((o) => [o.id, `${orderName(o.id)} (qoldiq: ${fmtMoney(dueOf(o))})`]))}</select>
          <input name="amount" type="number" min="1" placeholder="Summa (so'm)" required>`;
+      const hist = pays.slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
       return page("To'lovlar", form,
-        ['Buyurtma', "Summa (so'm)", 'Sana'],
-        pays.map((p) => ({ id: p.id, cells: [esc(orderName(p.orderId)), fmtMoney(p.amount), p.at ? fmtDateTime(p.at) : '—'] })), 'payments',
-        `${note}<div class="stats">${stat("To'langan (so'm)", fmtMoney(pays.reduce((a, p) => a + p.amount, 0)))}${stat("Qarz (so'm)", fmtMoney(debt))}</div>${debtorsBlock()}`);
+        ['Buyurtma', "Summa (so'm)", 'Sana', 'Kiritdi'],
+        hist.map((p) => ({ id: p.id, cells: [esc(orderName(p.orderId)), `<b style="color:var(--ok)">+${fmtMoney(p.amount)}</b>`, p.at ? fmtDateTime(p.at) : '—', p.by ? esc(userName(p.by)) : '—'] })), 'payments',
+        note + paymentsTop(),
+        `<div class="grid-2">${debtorsBlock()}<div></div></div><div class="group-title" style="margin-top:0">To'lovlar tarixi (${pays.length})</div>`);
     }
   };
   // Qo'shish / o'chirish / holatni o'zgartirish (hamma yangi sahifalar uchun umumiy)
@@ -1626,6 +1850,7 @@
       if (same && !confirm(`${c.name} uchun "${p.name}" buyurtmasi allaqachon bor (${same.status}). Takror emasmi? Yana qo'shilsinmi?`)) return;
       o.price = p.price; // narx buyurtma paytida qotiriladi
       o.at = new Date().toISOString();
+      if (o.status === 'Yetkazildi') o.doneAt = o.at;
       addHistory(c, 'order', `Buyurtma: ${p.name} × ${o.qty} (${fmtMoney(p.price * o.qty)} so'm)`);
       saveCustomers();
     }
@@ -1666,18 +1891,9 @@
   document.addEventListener('change', (e) => {
     const s = e.target;
     if (s.dataset.q !== 'st' || s.dataset.t !== 'orders') return;
-    if (isAdmin()) { renderMain(); return; }
     const rec = myOrders().find((r) => r.id === s.dataset.id);
-    if (!rec) return;
-    if (s.value === 'Rad etildi' && paidOf(rec.id) > 0) {
-      alert("Bu buyurtmaga to'lov qilingan. Bekor qilish uchun adminga murojaat qiling.");
-      renderMain(); return;
-    }
-    const c = findCustomer(rec.customerId);
-    if (c) addHistory(c, 'order', `Buyurtma holati: ${rec.status} → ${s.value} (${prod(rec.productId).name})`);
-    rec.status = s.value;
-    syncCustomer(rec.customerId);
-    saveX();
+    const err = setOrderStatus(rec, s.value);
+    if (err) { toast(err, 'error'); renderMain(); }
   });
   // Taklifdan tanlanganda narx o'zi yoziladi
   document.addEventListener('input', (e) => {
@@ -1707,6 +1923,7 @@
     if (act === 'del-file') return deleteFile(el.dataset.key, id);
     if (act === 'period-all') { state.period = 'all'; renderMain(); return; }
     if (act === 'home-period') { state.homePeriod = el.dataset.p; renderMain(); return; }
+    if (act === 'view-mode') { state[el.dataset.key] = el.dataset.v; renderMain(); return; }
     if (act === 'export') return exportCSV();
     if (act === 'import') return openModal(importForm());
     if (act === 'page') {
@@ -1751,6 +1968,7 @@
     if (t.id === 'f-source') { state.f.source = t.value; state.page = 1; renderList(); return; }
     if (t.id === 'f-operator') { state.f.operator = t.value; state.page = 1; renderList(); return; }
     if (t.id === 'pf-op') { state.pf.op = t.value; renderMain(); return; }
+    if (t.id === 'pay-st') { state.payF.st = t.value; renderMain(); return; }
     if (t.id === 'f-sort') { state.sort = t.value; state.page = 1; renderList(); return; }
     if (t.id === 'period') { state.period = t.value; renderMain(); return; }
     if (t.id === 'import-file') {
@@ -1803,11 +2021,12 @@
     if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('kcard')) openModal(historyHtml(e.target.dataset.kid));
   });
   document.addEventListener('input', (e) => {
-    if (e.target.id === 'pf-q') {
-      state.pf.q = e.target.value;
-      const pos = e.target.selectionStart;
+    const live = { 'pf-q': (v) => { state.pf.q = v; }, 'pay-q': (v) => { state.payF.q = v; } }[e.target.id];
+    if (live) {
+      const id = e.target.id, pos = e.target.selectionStart;
+      live(e.target.value);
       renderMain();
-      const f = $('#pf-q'); if (f) { f.focus(); f.setSelectionRange(pos, pos); }
+      const f = $('#' + id); if (f) { f.focus(); f.setSelectionRange(pos, pos); }
     }
   });
   // ---------- Boshlash ----------

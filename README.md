@@ -15,7 +15,9 @@ Ilova to'liq AWS bulutida joylashgan.
 - Eslatmalar (qayta qo'ng'iroq va boshqalar), muddati o'tganlari alohida ko'rinadi
 - Buyurtmalar → to'lovlar → qarzdorlik: summa va "Sotib oldi" holati buyurtmalardan avtomatik hisoblanadi
 - Mijoz hujjatlarini Amazon S3 ga yuklash
-- Hisobot: davr bo'yicha diagramma, manbalar, holatlar, operatorlar natijasi
+- Hisobot: 6 ta KPI (o'tgan davr bilan), sotuv dinamikasi, manbalar bo'yicha sotuv, holatlar, oylik konversiya, operatorlar natijasi
+- Buyurtmalar kanbani (sudrab holatni o'zgartirish) va jadval ko'rinishi
+- To'lovlar: jami savdo / to'langan / qarz, hisob-kitoblar jadvali (qidiruv, to'lov holati filtri), to'lovlar dinamikasi va pul holati diagrammasi
 - Yorug' va qorong'i rejim, telefon va kompyuterga moslashgan dizayn
 
 ## Arxitektura
