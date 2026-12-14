@@ -767,3 +767,10 @@ img.pimg { object-fit: contain; background: #fff; padding: 2px; }
   .sidebar .brand { font-size: 16px; padding: 0 6px 0 2px; }
   .sidebar .mascot { width: 36px; height: 36px; padding: 2px; }
 }
+
+/* Bosh sahifa: TZ ko'rsatkichlari (bosilsa tegishli ro'yxat ochiladi) */
+.home-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 16px; }
+.home-stats .stat { text-align: left; font: inherit; color: inherit; }
+.home-stats button.stat { cursor: pointer; transition: border-color .15s, transform .15s var(--ease); }
+.home-stats button.stat:hover { border-color: var(--primary); transform: translateY(-1px); }
+.home-stats .stat b { font-size: 24px; }
