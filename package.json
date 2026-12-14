@@ -1,6 +1,6 @@
 {
   "name": "olcha-crm",
-  "version": "6.0.0",
+  "version": "6.3.0",
   "private": true,
   "scripts": {
     "start": "node --env-file=.env server.js",
