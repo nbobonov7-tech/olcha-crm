@@ -37,6 +37,8 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html' }));
+// API javoblari brauzer keshida saqlanmaydi (umumiy kompyuterda boshqa foydalanuvchi ko'rmasin)
+app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 // ---------- Baza: kalit-qiymat ombori ----------
 async function kvGet(key, def) {
