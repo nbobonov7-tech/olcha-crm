@@ -8,6 +8,8 @@ Ilova to'liq AWS bulutida joylashgan.
 
 ## Imkoniyatlar
 
+- Bosh sahifa (dashboard): davr tanlash, KPI kartalar (o'tgan davr bilan solishtirish), sotuv dinamikasi grafigi
+- Sotuv voronkasi (kanban): mijozni sichqoncha bilan bosqichdan bosqichga sudrab o'tkazish, biznes qoidalar tekshiriladi
 - Mijozlar bazasi: qidiruv, filtr, saralash, CSV import/eksport, har bir mijoz tarixi
 - Mijozlarni operatorlarga avtomatik teng taqsimlash
 - Eslatmalar (qayta qo'ng'iroq va boshqalar), muddati o'tganlari alohida ko'rinadi
